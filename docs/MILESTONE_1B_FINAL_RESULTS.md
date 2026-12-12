@@ -14,8 +14,8 @@ backend/dependency audit и воспроизводимой подготовки 
 | M1B-D Material System integration | **NOT RUN** | текущий `EngineHost` не содержит upstream graphics AppSystem graph; полный engine build/runtime gate ещё не запущен |
 | M1B-E First Source Renderer Frame | **NOT VERIFIED** | Source render operations/present/screenshot отсутствуют |
 | Phase 0–3 regression | **PRIOR VERIFIED RESULTS RETAINED** | последний известный Phase 3 run `48993091136` успешен на опубликованном прежнем tree; новые изменения ещё не прогнаны |
-| Git UTF-8 validation | **VERIFIED LOCALLY FOR CURRENT COMMIT HISTORY** | локальный validator ранее прошёл 30 reachable commits; новый remote commit ещё не создан |
-| Remote macOS workflow | **NOT RUN FOR THIS CHANGE** | новый workflow подготовлен в дереве, которое ещё не опубликовано |
+| Git UTF-8 validation | **VERIFIED LOCALLY FOR PREVIOUS HISTORY AND REMOTE COMMIT OBJECT** | новый commit message прочитан через GitHub API без повреждения; повторный CI check блокировался стандартным SHA-1 checkout |
+| Remote macOS workflow | **RUN FAILED BEFORE BUILD** | run `49000270902` остановился на `actions/checkout`: SHA-1 client / SHA-256 server mismatch; fix via GitHub tarball API опубликован отдельно, retry pending |
 
 ## B. Реализованные изменения
 
@@ -105,13 +105,14 @@ Source render-operation markers. Последний успешный Phase 3 Sim
   проверки на удалённом runner.
 - Существенный внешний execution boundary: эта сессия Windows не имеет Xcode,
   Apple SDK или Simulator. Для сборки и обязательного runtime нужны macOS GitHub
-  runner. Workflow подготовлен, но изменения не опубликованы и run отсутствует.
+  runner. Первые опубликованные runs завершились на checkout до Xcode/build gates;
+  workflow обновлён на API tarball transport.
 
 ## I. Следующий этап
 
-1. Перенести изменения на свежий SHA-256 remote `main` через API-backed tree/commit
-   с remote parent и проверить UTF-8 commit object, не переписывая refs.
-2. Запустить renderer macOS workflow; сначала обработать ANGLE Mach-O/platform/
+1. Повторить Phase 0 validation и renderer macOS workflow после tarball checkout
+   fix; проверить, что macOS runner доходит до toolchain step.
+2. Обработать ANGLE Mach-O/platform/
    deployment check и SDL static matrix. Исправлять только доказанные build errors.
 3. На macOS собрать upstream device target и отдельный SDL/ANGLE Simulator linker
    probe. Полный engine linker failures оформлять по фактическим undefined symbols.
