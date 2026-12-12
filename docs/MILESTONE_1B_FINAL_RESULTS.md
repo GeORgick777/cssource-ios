@@ -9,13 +9,13 @@
 | Gate | Статус | Доказательство |
 |---|---|---|
 | M1B-A Backend audit | **VERIFIED (source audit)** | точные upstream и thirdparty SHAs, call graph, manifests и SDL inputs локально проверены |
-| M1B-B ARM64 dependency build и linking | **BLOCKED AT SOURCE COMPILE** | run `49004973012` подтвердил generated `spawn_helper_nut.h`; compile дошёл дальше, затем остановился на duplicate `UTIL_GetLocalPlayerOrListenServerHost` в `point_devshot_camera.cpp` vs inline `util.h`. Добавлен patch для удаления duplicate; следующий build ожидает публикации |
+| M1B-B ARM64 dependency build и linking | **BLOCKED AT SOURCE COMPILE** | run `49006014146` прошёл duplicate devshot helper correction; следующая ошибка выявила Portal-only `g_pScriptVM`, `MarkNeedsNamePurge`, `ToHScript` и старый entity-name accessor в `point_template.cpp`; добавлен targeted Portal guard/API compatibility patch для retry |
 | M1B-C context/device/surface/present | **NOT RUN** | нет macOS build artifact/runtime или доступного Simulator в этой среде |
 | M1B-D Material System integration | **NOT RUN** | текущий `EngineHost` не содержит upstream graphics AppSystem graph; полный engine build/runtime gate ещё не запущен |
 | M1B-E First Source Renderer Frame | **NOT VERIFIED** | Source render operations/present/screenshot отсутствуют |
 | Phase 0–3 regression | **PHASE 3 VERIFIED** | run `49002327885` на текущем опубликованном SHA успешно прошёл прежние bootstrap regression gates; это не renderer proof |
 | Git UTF-8 validation | **VERIFIED** | Phase 0 run `49002299103` прошёл metadata audit и commit message validation на текущем SHA |
-| Remote macOS workflow | **DEPENDENCY GATES VERIFIED; SOURCE COMPILE BLOCKED** | run `49004973012`: ANGLE/SDL и generated header прошли; Source compile остановлен на duplicate devshot helper |
+| Remote macOS workflow | **DEPENDENCY GATES VERIFIED; SOURCE COMPILE BLOCKED** | run `49006014146`: dependency gates pass; compile after duplicate-helper fix reports Portal-only `point_template.cpp` APIs absent in the CS:S target |
 
 ## B. Реализованные изменения
 
@@ -33,6 +33,12 @@
 - `ci/phase3-ios/patch_devshot_local_player.py` убирает локальный duplicate
   `UTIL_GetLocalPlayerOrListenServerHost`; `point_devshot_camera.cpp` использует
   уже объявленную inline реализацию из `game/server/util.h`.
+- `ci/phase3-ios/patch_point_template_portal_apis.py` ограничивает Portal-only
+  script hooks/name-purge API макросом `PORTAL2` и заменяет устаревший
+  `GetEntityNameAsCStr()` на имеющийся `GetEntityName().ToCStr()`.
+- `ci/phase3-ios/patch_devshot_local_player.py` убирает локальный duplicate
+  `UTIL_GetLocalPlayerOrListenServerHost`; `point_devshot_camera.cpp` использует
+  уже объявленную inline реализацию из `game/server/util.h`.
 - `ci/phase3-ios/verify_angle_assets.py` загружает exact
   release archives, сверяет pinned SHA-256, безопасно извлекает framework, проверяет
   license, SDK platform, architecture, minimum OS и linker load commands.
@@ -41,9 +47,9 @@
   slices; все эти gates прошли на Xcode 16.4 в run `49001400422`.
 - `.github/workflows/ios-milestone1b-renderer.yml` выполняет macOS source audit,
   ANGLE verification, SDL matrix build и попытку pinned upstream device build;
-  run `49004973012` прошёл source audit, dependency builds и compilation через
-  `point_template.cpp` после генерации `spawn_helper_nut.h`; затем остановился на
-  duplicate devshot helper. Удаляющий duplicate patch добавлен в workflow.
+  run `49006014146` прошёл duplicate-helper correction и дошёл до
+  `point_template.cpp`; compilation остановилась на Portal-only API несовпадениях.
+  Новый guard/API compatibility patch добавлен для следующего запуска.
 - В существующий Phase 3 workflow добавлен Gate A, он не заменяет прежние фазы.
 - Обновлены архитектурная документация, ADR 0006, dependency status, build guide,
   renderer bring-up report.
@@ -52,9 +58,9 @@
 
 Удалённый macOS runner выполнил Xcode 16.4 builds для SDL iPhoneOS и Simulator
 ARM64, проверил architectures через `lipo` и собрал SDL2 XCFramework. Pinned
-Source configure прошёл; compile прошёл `point_template.cpp` после генерации
-`spawn_helper_nut.h`, затем остановился на duplicate helper в
-`point_devshot_camera.cpp`.
+Source configure прошёл; run `49006014146` прошёл `point_template.cpp` compilation
+до ошибок Portal-only APIs (`g_pScriptVM`, `MarkNeedsNamePurge`, `ToHScript`) и
+устаревшего `GetEntityNameAsCStr()`. Targeted compatibility patch добавлен.
 
 | Компонент | Pin/version | Источник/license | Build result |
 |---|---|---|---|
@@ -129,9 +135,8 @@ Source render-operation markers. Последний успешный Phase 3 Sim
 
 ## I. Следующий этап
 
-1. Дождаться renderer run `49004973012`; если Source compile проходит, проверить
-   archive/link gates и сохранить hashes artifacts; при ошибке исправлять первую
-   подтверждённую причину.
+1. Опубликовать и запустить точечный `point_template.cpp` compatibility patch;
+   разбирать первую фактическую ошибку следующего compile run.
 2. Проверить Source target artifacts и ANGLE Mach-O/platform/deployment
    compatibility по macOS logs.
 3. На macOS собрать upstream device target и отдельный SDL/ANGLE Simulator linker

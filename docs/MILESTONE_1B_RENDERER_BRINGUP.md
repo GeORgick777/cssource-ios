@@ -3,11 +3,12 @@
 Дата проверки checkout/upstream: **2026-12-13**
 Общий статус: **IN PROGRESS**. Gate A статического аудита исходников пройден;
 ANGLE assets прошли macOS verification; SDL iPhoneOS+Simulator ARM64 static
-archives и XCFramework собраны. Source device compile прошёл Portal guard и
-generated-header step, затем остановился на duplicate devshot helper, уже
-имеющем inline реализацию в `game/server/util.h`. Добавлен patch удаления
-локального дубликата. Graphics runtime, Source integration в app и First Source
-Render не запускались.
+archives и XCFramework собраны. После удаления duplicate devshot helper и генерации
+заголовка compile прошёл дальше, затем выявил Portal-only методы и `g_pScriptVM`
+в `point_template.cpp`, отсутствующие в CS:S target, а также несовпадающий
+`GetEntityNameAsCStr()` API. Добавлен точечный guard и совместимый вызов
+`GetEntityName().ToCStr()`; требуется новый compile run. Graphics runtime,
+Source integration в app и First Source Render не запускались.
 
 ## Фактическая графическая архитектура
 
@@ -82,7 +83,7 @@ UIApplication/event loop и не добавлялся конкурирующий
 |---|---|---|
 | M1B-A Dependency/source audit | **VERIFIED** | audit tool подтвердил exact upstream и thirdparty SHA, manifests; runtime claims остаются false |
 | M1B-B0 ANGLE asset integrity | **VERIFIED (local)** | device+Simulator SHA совпали с GitHub release metadata; archive contents inspected; Mach-O ждёт macOS |
-| M1B-B dependency build/link | **SDL VERIFIED; SOURCE COMPILE BLOCKED** | run `49004973012` прошёл ANGLE/SDL, Portal guard и generated header; compile остановлен на duplicate devshot helper vs `util.h`; patch добавлен для retry |
+| M1B-B dependency build/link | **SDL VERIFIED; SOURCE COMPILE BLOCKED** | run `49006014146` прошёл duplicate-helper исправление, но обнаружил Portal-only API references в `point_template.cpp`; новые targeted guards добавлены к следующему run |
 | M1B-C context/device/surface/present | **NOT STARTED** | app runtime graphics context/device/surface/present ещё не создавались |
 | M1B-D Material System Source integration | **NOT STARTED** | `EngineHost` регистрирует только CVar/filesystem, engine/material systems отсутствуют |
 | M1B-E First Source Render | **NOT VERIFIED** | нет Source render operations/present evidence |
@@ -94,8 +95,12 @@ conditional Portal/Portal 2 entries остаются. Static patch logic про�
 копии pinned `wscript`. Run `49004973012` прошёл `point_template.cpp` с generated
 `game/server/spawn_helper_nut.h`, затем остановился на duplicate helper в
 `point_devshot_camera.cpp`. `ci/phase3-ios/patch_devshot_local_player.py` удаляет
-только локальное повторное определение; archive/link gates ещё не пройдены.
-Graphics runtime и screenshots не подтверждены.
+только локальное повторное определение. Run `49006014146` прошёл этот patch и
+выявил Portal-only `point_template.cpp` methods и устаревший entity-name accessor;
+`ci/phase3-ios/patch_point_template_portal_apis.py` условно компилирует Portal
+script hooks и использует существующий `CGlobalSymbol::ToCStr()` для нового
+target. Archive/link gates ещё не подтверждены. Graphics runtime и screenshots
+не подтверждены.
 
 ## Матрица используемых Source interfaces
 
