@@ -2,10 +2,11 @@
 
 Дата проверки checkout/upstream: **2026-12-13**
 Общий статус: **IN PROGRESS**. Gate A статического аудита исходников пройден;
-ANGLE assets прошли macOS verification; первая SDL iPhoneOS static archive
-скомпилирована на macOS, но первый matrix run остановился на неверном порядке
-аргументов `lipo`. Исправленная SDL matrix выполняется; graphics runtime, Source
-integration и First Source Render не запускались.
+ANGLE assets прошли macOS verification; SDL iPhoneOS+Simulator ARM64 static
+archives и XCFramework собраны. Source device compile прошёл waf configure и
+остановился на `g_pScriptVM` в Portal-only коде для не-Portal target; для retry
+добавлен узкий source guard. Graphics runtime, Source integration в app и First
+Source Render не запускались.
 
 ## Фактическая графическая архитектура
 
@@ -48,7 +49,7 @@ ToGLES здесь не native D3D9: его `IDirect3D9`/`IDirect3DDevice9`-shape
 | Material System | upstream `efda7d36…`; `materialsystem/wscript` | Source interfaces включают `IMaterialSystem`, `IMaterial`, render context; build зависит от `shaderlib`, `vtf`, `bitmap`, tiers и `vstdlib` | исходники есть, iOS build/runtime не выполнялись |
 | `shaderapidx9` | тот же upstream commit | GL abstraction ветка исключает Windows-only D3D9 link libraries в manifest; runtime factory/device calls остаются D3D9-shaped | compile/link/runtime не проверены |
 | ToGLES/ToGL | те же upstream sources; `togles/wscript` собирает `dxabstract.cpp`, `dx9asmtogl2.cpp`, GLM resources | файлы содержат `TOGL CODE LICENSE`, Copyright Valve 2011–2014, MIT grant; POSIX/Apple GL source path есть, iOS runtime отдельно не доказан | API translation подтверждена чтением исходников, build отсутствует |
-| SDL2 | upstream thirdparty submodule SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb`; `SDL_version.h` определяет 2.0.17 | `LICENSE.txt` — zlib-style SDL license; upstream iOS `build-deps.sh` CMake-builds vendored SDL, затем заворачивает static archive в dynamic framework | run `49000622700` собрал iPhoneOS ARM64 static archive; `lipo` verification упала из-за неверного порядка CLI arguments. Исправленный run `49001400422` проходит matrix повторно |
+| SDL2 | upstream thirdparty submodule SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb`; `SDL_version.h` определяет 2.0.17 | `LICENSE.txt` — zlib-style SDL license; upstream iOS `build-deps.sh` CMake-builds vendored SDL, затем заворачивает static archive в dynamic framework | run `49001400422` собрал iPhoneOS+Simulator ARM64 static archives, прошёл `lipo` verification и создал XCFramework |
 | EGL/ANGLE | upstream `fetch-angle.sh`, tag `chromium-7151_rev1`, kivy `angle-builder` release asset | device SHA-256 `d2f50d8a0e1678a121bd76dcef42de1b7c2dd7c91cf18736345790d28ce13564`; Simulator SHA-256 `dc9ea8ca2d2db99d374085bc30895f421553f75dbfe98cb0eb518b562320d29b`; archive LICENSE inspected | both downloaded archive hashes match release digests; frameworks require iOS 16.0 while upstream target is 12.0; Mach-O/link/runtime await macOS CI |
 | UIKit/OpenGLES | Apple SDK framework, текущий app target | текущий Xcode project линкует `OpenGLES.framework` и содержит существующий UIKit app | host build ранее подтверждался только в Phase 3, этот сеанс на Windows его не повторяет |
 
@@ -80,8 +81,8 @@ UIApplication/event loop и не добавлялся конкурирующий
 |---|---|---|
 | M1B-A Dependency/source audit | **VERIFIED** | audit tool подтвердил exact upstream и thirdparty SHA, manifests; runtime claims остаются false |
 | M1B-B0 ANGLE asset integrity | **VERIFIED (local)** | device+Simulator SHA совпали с GitHub release metadata; archive contents inspected; Mach-O ждёт macOS |
-| M1B-B dependency build/link | **SDL VERIFIED; SOURCE BUILD BLOCKED AT CONFIGURE** | run `49001400422` собрал iPhoneOS+Simulator ARM64 SDL archives, прошёл `lipo` и создал XCFramework; pinned Source waf configure остановился на отсутствующем `vscript`, targeted manifest fix подготовлен |
-| M1B-C context/device/surface/present | **NOT STARTED** | нет SDL/ANGLE binaries и runtime app target |
+| M1B-B dependency build/link | **SDL VERIFIED; SOURCE COMPILE BLOCKED** | run `49002314733` прошёл ANGLE/SDL и waf configure; compile остановлен на трёх ошибках `g_pScriptVM` в `baseentity_shared.cpp`; добавлен narrow Portal guard patch |
+| M1B-C context/device/surface/present | **NOT STARTED** | app runtime graphics context/device/surface/present ещё не создавались |
 | M1B-D Material System Source integration | **NOT STARTED** | `EngineHost` регистрирует только CVar/filesystem, engine/material systems отсутствуют |
 | M1B-E First Source Render | **NOT VERIFIED** | нет Source render operations/present evidence |
 
@@ -89,8 +90,11 @@ UIApplication/event loop и не добавлялся конкурирующий
 waf manifest adaptation к временному pinned checkout: удаляется отсутствующая
 безусловная `vscript` project entry для текущего `hl2` target, при этом две
 conditional Portal/Portal 2 entries остаются. Static patch logic проверен на
-копии pinned `wscript`. Source engine compile/link, graphics runtime и screenshots
-пока не подтверждены.
+копии pinned `wscript`. Run `49002314733` дошёл до Source compilation (1637/2207
+задач) и остановился на Portal-only ссылках `g_pScriptVM` в non-Portal game
+target. `ci/phase3-ios/patch_vscript_guard.py` добавлен для следующего retry;
+archive/link gates ещё не пройдены. Graphics runtime и screenshots не
+подтверждены.
 
 ## Матрица используемых Source interfaces
 
@@ -108,9 +112,10 @@ Render gate.
 
 ## Ограничения и blockers
 
-1. `.gitmodules` ссылается на `nillerusr/source-thirdparty`; submodule теперь
-   инициализирован в research checkout на exact pinned commit. Его compilation,
-   architecture/export/link validation ещё не выполнялись.
+1. `.gitmodules` ссылается на `nillerusr/source-thirdparty`; submodule
+   инициализирован на exact pinned commit. SDL compilation и ARM64 archive
+   architecture checks подтверждены run `49001400422`; Source dependent link ещё
+   выполняется.
 2. Upstream ANGLE fetch script tag не закрепляет checksum. Project verifier
    закрепляет оба release digest. Frameworks требуют iOS 16.0, upstream compile
    flags/SDL target равны 12.0; macOS build должен проверить возможность поднять
