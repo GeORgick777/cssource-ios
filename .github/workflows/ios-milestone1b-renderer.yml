@@ -66,6 +66,7 @@ jobs:
           python3 ci/tier1-ios/apply_ios_patches.py "$upstream"
           python3 ci/phase3-ios/apply_phase3_patches.py "$upstream"
           python3 ci/phase3-ios/patch_waf_missing_vscript.py "$upstream"
+          python3 ci/phase3-ios/patch_vscript_guard.py "$upstream"
           python3 ci/phase3-ios/audit_renderer_backend.py "$upstream" \
             --output build/phase3/renderer-backend-audit.json \
             | tee build/phase3/logs/renderer-backend-audit.txt
