@@ -2,7 +2,7 @@
 
 ## GitHub Actions
 
-The supported Phase 1 entry point is:
+The supported Phase 1.2 entry point is:
 
 ```text
 .github/workflows/ios-arm64-build.yml
@@ -49,6 +49,7 @@ xcrun --sdk iphoneos clang++ \
   -DAPPLE=1 -D_APPLE=1 -DIOS=1 -D_IOS=1 \
   -DPOSIX=1 -D_POSIX=1 -DPLATFORM_POSIX=1 -DGNUC \
   -DNO_HOOK_MALLOC -DNO_MEMOVERRIDE_NEW_DELETE -DNO_MALLOC_OVERRIDE \
+  -DREMEMBER_ALLOC_SIZE_FOR_VALGRIND=1 \
   -DTIER1_STATIC_LIB=1 -DNDEBUG \
   -I<upstream>/public -I<upstream>/public/tier0 \
   -I<upstream>/public/tier1 -I<upstream>/common \
@@ -77,7 +78,11 @@ shasum -a 256 libsource-tier1-checksum.a
 
 For Phase 1.2 the same checks are applied to every successfully compiled object
 and to `libsource-tier1-ios-arm64.a`; `ar -t` records archive membership and
-`nm -u` records unresolved symbols at archive scope.
+`nm -u` records unresolved symbols at archive scope. The final Tier1 archive
+has expected external dependencies on Tier0, C/C++ runtime, POSIX, pthread and
+system APIs; this is an input to Engine Core linking, not a failed archive.
+
+Verified full Tier1 run: [48975389712](https://github.com/GeORgick777/cssource-ios/actions/runs/48975389712).
 
 An object file is not an executable, an application, or a complete Source
 Engine. A static archive is not an installable iOS product. These distinctions

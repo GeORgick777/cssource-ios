@@ -6,9 +6,9 @@ external prerequisite prevents the step.
 
 | Component | Source/configuration | iOS ARM64 status | Current Phase 1 result |
 |---|---|---|---|
-| Apple Clang/Xcode/iPhoneOS SDK | GitHub `macos-15` runner and `xcrun` | **VERIFIED**: Xcode 16.4, iOS SDK 18.5 | Run `48972268983` succeeded |
-| Source `tier1/checksum_crc.cpp` | `tier1/checksum_crc.cpp` in pinned primary SHA | **VERIFIED** `arm64-apple-ios` compile | Run `48972268983` succeeded |
-| Source tier1 headers | `public/tier1`, `public/tier0` | **VERIFIED** included by direct compile command | Run `48972268983` succeeded |
+| Apple Clang/Xcode/iPhoneOS SDK | GitHub `macos-15` runner and `xcrun` | **VERIFIED**: Xcode 16.4, iOS SDK 18.5 | Run `48975389712` succeeded |
+| Source `tier1/checksum_crc.cpp` | `tier1/checksum_crc.cpp` in pinned primary SHA | **VERIFIED** `arm64-apple-ios` compile | Run `48975389712` succeeded |
+| Source tier1 headers | `public/tier1`, `public/tier0` | **VERIFIED** included by direct compile command | Run `48975389712` succeeded |
 | Source tier0 library | Upstream `tier0/wscript` | Not linked in this increment | **NOT STARTED** |
 | SDL2 | Upstream iOS dependency scripts/framework path | Requires separate dependency build | **NOT STARTED** |
 | ANGLE/EGL/GLES | Upstream `scripts/ios/fetch-angle.sh`, `package-ipa.sh` | Framework supply chain and link require verification | **NOT STARTED** |
@@ -19,25 +19,33 @@ external prerequisite prevents the step.
 | CStrike client/server/shared | Upstream tree inventory | Not compiled in this increment | **NOT STARTED** |
 | Apple signing/device launch | Apple Developer identity and iPhone 14 Pro | Not available in current session | **BLOCKED** |
 
-## Phase 1.2 Tier1 status before remote build
+## Phase 1.2 Tier1 status after final remote build
 
 | Area | Status | Evidence/next check |
 |---|---|---|
 | Full `tier1` inventory | **VERIFIED** | 47 `.cpp`, 3 local headers, 86 public headers at pinned upstream commit |
 | Upstream extra C unit | **VERIFIED** | `utils/lzma/C/LzmaDec.c` listed by `tier1/wscript` |
-| Automated unit discovery | **VERIFIED** | Run `48974210162` discovered and processed 48 units from the fetched tree |
-| Individual Tier1 compile results | **VERIFIED** | Run `48974210162`: 21 VERIFIED, 27 BLOCKED, per-unit logs preserved |
-| Common Tier1 archive | **VERIFIED** | Run `48974210162`: 21 real objects archived; full source set still blocked |
-| `pathmatch.cpp` | **UNKNOWN** | Not in upstream non-Windows wscript; explicitly measured by Phase 1.2 inventory |
-| Win32-conditional units | **UNKNOWN** | `KeyValues.cpp`, `interface.cpp`, `NetAdr.cpp`, `memstack.cpp`, `uniqueid.cpp`; compiler diagnostics required |
+| Automated unit discovery | **VERIFIED** | Run `48975389712` discovered and processed 48 units from the fetched tree |
+| Individual Tier1 compile results | **VERIFIED** | Run `48975389712`: 48 VERIFIED, 0 BLOCKED, per-unit logs preserved |
+| Common Tier1 archive | **VERIFIED** | Run `48975389712`: 48 real objects archived |
+| `pathmatch.cpp` | **VERIFIED** | Explicitly measured and compiled for iOS ARM64 |
+| Win32-conditional units | **VERIFIED** | `KeyValues.cpp`, `interface.cpp`, `NetAdr.cpp`, `memstack.cpp`, `uniqueid.cpp` compiled under iOS defines |
 | Engine Core handoff | **LIKELY** | `engine/wscript` identifies tier0/tier1/tier2/tier3/vstdlib/mathlib and external libraries |
 
 ### Confirmed first-run blockers
 
 | Blocker | Status | Next action |
 |---|---|---|
-| `g_pMemAlloc` in `public/tier1/utlmemory.h:337` | **VERIFIED** root cause | Define `REMEMBER_ALLOC_SIZE_FOR_VALGRIND=1` for iOS compile configuration |
-| C++17 `register` in `checksum_md5.cpp` | **VERIFIED** root cause | Apply `-Wno-register` only to this legacy unit |
-| `fileio.cpp` `CDirWatcher` declaration mismatch | **VERIFIED** root cause; patch prepared | Apply `ci/tier1-ios/apply_ios_patches.py`, rerun full Tier1 workflow |
+| `g_pMemAlloc` in `public/tier1/utlmemory.h:337` | **VERIFIED** root cause and **FIXED** | `REMEMBER_ALLOC_SIZE_FOR_VALGRIND=1` is part of the iOS compile configuration; final run passed |
+| C++17 `register` in `checksum_md5.cpp` | **VERIFIED** root cause and **FIXED** | `-Wno-register` is applied only to this legacy unit; final run passed |
+| `fileio.cpp` `CDirWatcher` declaration mismatch | **VERIFIED** root cause and **FIXED** | Run `48975389712` compiled `fileio.cpp` successfully with deterministic iOS patcher |
+
+## Финальный Tier1 result
+
+Run `48975389712` подтвердил 48/48 translation units и archive
+`libsource-tier1-ios-arm64.a`. `nm -u` показывает внешние symbols, включая
+Tier0 functions, C/C++ runtime, POSIX, pthread и system APIs. Они документируют
+границу следующего Engine Core/tier0 link; static archive creation и iOS ARM64
+object verification при этом прошли успешно.
 
 GameData remains external user data and is not fetched, bundled or committed.

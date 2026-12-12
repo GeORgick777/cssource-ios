@@ -1,7 +1,7 @@
 # Phase 1.2: полноценная компиляция Tier1 для iOS ARM64
 
 Дата начала: **2026-12-12**
-Статус: **IN PROGRESS — 47/48 units VERIFIED, fileio iOS guard fix ожидает remote run**
+Статус: **VERIFIED — полный upstream Tier1 source set собран для iOS ARM64**
 
 ## Цель и границы
 
@@ -23,7 +23,7 @@ device launch или CS:S gameplay.
 | Target | `arm64-apple-ios` |
 | Minimum deployment target | iOS 15.0 |
 | Runner | `macos-15`, ARM64 |
-| SDK | iPhoneOS SDK, expected baseline iOS 18.5 |
+| SDK | iPhoneOS SDK 18.5 |
 | Workflow | `.github/workflows/ios-arm64-build.yml` |
 | Build driver | `ci/tier1-ios/build_tier1.sh` |
 
@@ -156,22 +156,22 @@ tier0 public headers + common headers + mathlib headers
   `wscript`; он также проверяется отдельно, чтобы не скрыть iOS portability
   problem.
 - `fileio.cpp` использует POSIX file APIs и `CoreServices` только при `OSX`;
-  для iOS build `IOS` задаётся без `OSX`, поэтому результат должен показать,
-  требует ли этот старый source дополнительной адаптации.
+  для iOS build `IOS` задаётся без `OSX`. Финальный run подтвердил source-level
+  adaptation через deterministic patcher и успешную компиляцию unit.
 - Win32 headers находятся в conditional branches у ряда units, но наличие
   `#include <windows.h>` проверяется compile run, а не исключается заранее.
 
-## Текущий статус до remote run
+## Итоговый статус
 
 | Результат | Статус |
 |---|---|
 | Полный inventory `.cpp`/`.h` | **VERIFIED** по pinned upstream tree |
-| Dependency graph | **LIKELY**, основан на реальных includes и `tier1/wscript`; окончательная граница symbols — после compile/link logs |
-| Масштабируемый driver | **VERIFIED** run `48974210162`; 48 units обработаны автоматически |
-| `tier1/checksum_crc.cpp` | **VERIFIED** предыдущим run `48972268983` |
-| Первый полный compile | **VERIFIED** run `48974210162`: 21/48 units |
-| Первый общий Tier1 archive | **VERIFIED** run `48974210162`: 21 objects |
-| Остальные units | **BLOCKED** в первом run; 25 имели общий `g_pMemAlloc` header error, `checksum_md5.cpp` — legacy `register`, `fileio.cpp` — declaration mismatch |
+| Dependency graph | **VERIFIED** по upstream `tier1/wscript`, includes и compile summary; link edges остаются Engine Core gate |
+| Масштабируемый driver | **VERIFIED** run `48975389712`; 48 units обработаны автоматически |
+| `tier1/checksum_crc.cpp` | **VERIFIED** предыдущим run `48972268983` и финальным Tier1 run |
+| Финальный полный compile | **VERIFIED** run `48975389712`: 48/48 units |
+| Общий Tier1 archive | **VERIFIED** run `48975389712`: 48 objects |
+| Остаточные compile blockers | **NONE** в финальном run |
 | Engine Core dependency handoff | **LIKELY**, подготовлен ниже; link proof ещё не выполнялся |
 
 ## Build and verification policy
@@ -192,13 +192,40 @@ Upstream `engine/wscript` указывает, что Engine Core использ�
 Phase 1.2 — не полная игра, а compile/link inventory непосредственных engine
 units с уже созданным Tier1 archive и отдельным tier0/platform target.
 
-## Ожидаемые ограничения
+## Границы подтверждённого результата
 
-До remote execution нельзя присваивать units статус VERIFIED. Если полный набор
-не соберётся, Phase 1.2 завершается доступным archive, а каждая причина
-фиксируется как BLOCKED с исходником и compiler diagnostic.
+Все 48 units получили статус VERIFIED в финальном run. Это compile/archive
+результат; unresolved symbols archive являются ожидаемыми границами зависимостей
+Tier0/Engine Core и не означают ошибки создания static library.
 
-## Первый полный remote run
+## Финальный полный remote run
+
+Run: [48975389712](https://github.com/GeORgick777/cssource-ios/actions/runs/48975389712)
+
+Artifact: `ios-tier1-arm64-c298df0eeae44ea49cc3dbd8e7dbd7a1c35fd79910ab7170dd9a3f94af14404e`
+
+Download: [GitHub Actions artifact](https://api.github.com/repos/GeORgick777/cssource-ios/actions/artifacts/16617326984/zip)
+
+| Проверка | VERIFIED result |
+|---|---|
+| Workflow commit | `c298df0eeae44ea49cc3dbd8e7dbd7a1c35fd79910ab7170dd9a3f94af14404e` |
+| Discovered translation units | 48 |
+| Successfully compiled | 48 |
+| Blocked | 0 |
+| Archive members | 48 objects, confirmed by `ar -t` |
+| Objects | 48 `Mach-O 64-bit object arm64` |
+| Object platform metadata | 48 objects: iOS platform, minimum OS 15.0, SDK 18.5 |
+| Static archive | `libsource-tier1-ios-arm64.a`, `current ar archive`, architecture `arm64` |
+| XCFramework | `SourceTier1IOSArm64.xcframework`, `ios-arm64` |
+| Archive SHA-256 | `1f7a29e818c50831624bd73878aa97f77307d6abc89507684ab4aeea457648bb` |
+| Archive undefined symbols | `nm -u` сохраняет внешние Tier0/CRT/C++/POSIX dependencies; это ожидаемо до Engine Core link |
+| Object-level zero-undefined cases | 7 objects с `nundefsym 0`; остальные имеют реальные межбиблиотечные или system dependencies |
+
+Финальный toolchain: macOS 15.8.3 build `24H241`, Xcode 16.4 build `16F6`,
+iPhoneOS SDK 18.5. Финальный manifest подтверждает применение
+`ci/tier1-ios/apply_ios_patches.py` к fetched upstream checkout.
+
+## История диагностики и исправлений
 
 Run: [48974210162](https://github.com/GeORgick777/cssource-ios/actions/runs/48974210162)
 
@@ -221,8 +248,7 @@ Run: [48974210162](https://github.com/GeORgick777/cssource-ios/actions/runs/4897
   `CDirWatcher::AddFileToChangeList` declaration mismatch: implementation
   unconditional, declaration guarded by `OSX`/`LINUX`/`WIN32`.
 
-Следующий run проверяет первые две минимальные build-configuration fixes;
-`fileio.cpp` остаётся отдельной source-level iOS adaptation gate.
+Следующий run проверил первые две минимальные build-configuration fixes.
 
 ## Второй полный remote run
 
