@@ -130,6 +130,7 @@ jobs:
           set -euxo pipefail
           xcodebuild \
             -project ios/CSSourceIOS.xcodeproj \
+            -scheme CSSourceIOS \
             -target CSSourceIOS \
             -configuration Release \
             -sdk iphoneos \
@@ -167,6 +168,7 @@ jobs:
           simulator_flags="-force_load $simulator_root/ios-tier1-simulator/libsource-tier1-ios-simulator-arm64.a -force_load $simulator_root/ios-tier0-simulator/libsource-tier0-ios-simulator-arm64.a -force_load $simulator_root/ios-vstdlib-simulator/libsource-vstdlib-ios-simulator-arm64.a -force_load $simulator_root/ios-phase3-simulator/archives/libsource-phase3-appframework-ios-simulator-arm64.a -force_load $simulator_root/ios-phase3-simulator/archives/libsource-phase3-filesystem-ios-simulator-arm64.a -force_load $simulator_root/ios-phase3-simulator/archives/libsource-phase3-vpklib-ios-simulator-arm64.a $simulator_root/ios-phase3-simulator/archives/libsource-phase3-tier2-ios-simulator-arm64.a -lc++ -lpthread"
           xcodebuild \
             -project ios/CSSourceIOS.xcodeproj \
+            -scheme CSSourceIOS \
             -target CSSourceIOS \
             -configuration Release \
             -sdk iphonesimulator \
