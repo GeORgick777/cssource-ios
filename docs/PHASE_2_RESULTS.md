@@ -64,7 +64,7 @@ symbols и будут добавлены только вместе с реаль
 ## Выбранный Tier0/platform subset
 
 Набор основан на POSIX branch upstream `tier0/wscript` и фактических Tier1
-undefined symbols. Windows-only diagnostics, `.rc`, `minidump`, `stacktools`,
+undefined symbols. Windows-only diagnostics, `.rc`, `stacktools`,
 `memdbg`, `memstd` allocator override, `cpu_usage` и VCR playback не включены в
 этот gate, поскольку они не являются обязательными реализациями для текущего
 compile/link boundary или требуют отдельного platform contract.
@@ -79,6 +79,7 @@ compile/link boundary или требуют отдельного platform contra
 | `logging.cpp` | logging system | PENDING remote compile |
 | `mem.cpp` | memory error/scratch support | PENDING remote compile |
 | `mem_helpers.cpp` | memory helpers | PENDING remote compile |
+| `minidump.cpp` | portable minidump user-stream functions used by `mem.cpp` | PENDING remote compile |
 | `pme_posix.cpp` | POSIX PME hooks | PENDING remote compile |
 | `platform_posix.cpp` | time, command line, POSIX platform | PENDING remote compile |
 | `threadtools.cpp` | pthread/thread synchronization | PENDING remote compile |
@@ -90,6 +91,12 @@ compile/link boundary или требуют отдельного platform contra
 `security.cpp`, `systeminformation.cpp`, `thread.cpp`, `tslist.cpp` и другие.
 Они остаются отдельным follow-up inventory и не объявляются ненужными до
 Engine Core compile gate, если следующий link diagnostic предъявит их symbols.
+
+Для standalone static build драйвер передаёт upstream build-contract defines:
+`TIER0_DLL_EXPORT` для экспортируемых Tier0 definitions, `STATIC_TIER0` для
+Tier1/vstdlib headers и значения `WAF_CFLAGS`/`WAF_LDFLAGS`, которые upstream
+обычно генерирует в `tier0/wscript::configure`. Это не изменяет исходники
+upstream и необходимо, чтобы direct Apple Clang invocation совпадал с Waf ABI.
 
 ## vstdlib boundary
 

@@ -37,6 +37,9 @@ COMMON_FLAGS=(
   -DNO_MALLOC_OVERRIDE
   -DREMEMBER_ALLOC_SIZE_FOR_VALGRIND=1
   -DTIER1_STATIC_LIB=1
+  -DTIER0_DLL_EXPORT=1
+  '-DWAF_CFLAGS="phase2-arm64-apple-ios"'
+  '-DWAF_LDFLAGS="-lc++ -lpthread"'
   -DNDEBUG
   -I"$UPSTREAM_DIR/public"
   -I"$UPSTREAM_DIR/public/tier0"
@@ -61,6 +64,7 @@ SOURCES=(
   tier0/logging.cpp
   tier0/mem.cpp
   tier0/mem_helpers.cpp
+  tier0/minidump.cpp
   tier0/pme_posix.cpp
   tier0/platform_posix.cpp
   tier0/threadtools.cpp
