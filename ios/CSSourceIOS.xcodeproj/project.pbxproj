@@ -1,0 +1,140 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000010000000000000001 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000001 /* main.mm */; };
+		A10000010000000000000002 /* AppDelegate.mm in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000002 /* AppDelegate.mm */; };
+		A10000010000000000000003 /* EngineHost.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000003 /* EngineHost.cpp */; settings = {COMPILER_FLAGS = "-include $(UPSTREAM_DIR)/tier0/pch_tier0.h"; }; };
+		A10000010000000000000004 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A20000010000000000000004 /* UIKit.framework */; };
+		A10000010000000000000005 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A20000010000000000000005 /* Foundation.framework */; };
+		A10000010000000000000006 /* OpenGLES.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A20000010000000000000006 /* OpenGLES.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A20000010000000000000001 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		A20000010000000000000002 /* AppDelegate.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = AppDelegate.mm; sourceTree = "<group>"; };
+		A20000010000000000000003 /* EngineHost.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = EngineHost.cpp; sourceTree = "<group>"; };
+		A20000010000000000000007 /* AppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
+		A20000010000000000000008 /* EngineHost.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EngineHost.h; sourceTree = "<group>"; };
+		A20000010000000000000009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A20000010000000000000004 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		A20000010000000000000005 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+		A20000010000000000000006 /* OpenGLES.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = OpenGLES.framework; path = System/Library/Frameworks/OpenGLES.framework; sourceTree = SDKROOT; };
+		A20000010000000000000010 /* CSSourceIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CSSourceIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A30000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000010000000000000004 /* UIKit.framework in Frameworks */,
+				A10000010000000000000005 /* Foundation.framework in Frameworks */,
+				A10000010000000000000006 /* OpenGLES.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A40000010000000000000001 = {isa = PBXGroup; children = (A40000010000000000000002, A40000010000000000000003, A40000010000000000000004, A40000010000000000000005); sourceTree = "<group>"; };
+		A40000010000000000000002 /* CSSourceIOS */ = {isa = PBXGroup; children = (A20000010000000000000001, A20000010000000000000002, A20000010000000000000007, A20000010000000000000009); path = CSSourceIOS; sourceTree = "<group>"; };
+		A40000010000000000000003 /* Engine */ = {isa = PBXGroup; children = (A20000010000000000000003, A20000010000000000000008); name = Engine; path = ../ci/phase3-ios; sourceTree = "<group>"; };
+		A40000010000000000000004 /* Frameworks */ = {isa = PBXGroup; children = (A20000010000000000000004, A20000010000000000000005, A20000010000000000000006); name = Frameworks; sourceTree = "<group>"; };
+		A40000010000000000000005 /* Products */ = {isa = PBXGroup; children = (A20000010000000000000010); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A50000010000000000000001 /* CSSourceIOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A60000010000000000000002;
+			buildPhases = (A30000010000000000000002, A30000010000000000000001, A30000010000000000000003);
+			buildRules = ();
+			dependencies = ();
+			name = CSSourceIOS;
+			productName = CSSourceIOS;
+			productReference = A20000010000000000000010;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A70000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = { LastUpgradeCheck = 1600; TargetAttributes = { A50000010000000000000001 = { CreatedOnToolsVersion = 16.0; }; }; };
+			buildConfigurationList = A60000010000000000000001;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = A40000010000000000000001;
+			productRefGroup = A40000010000000000000005;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A50000010000000000000001);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A30000010000000000000003 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A30000010000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000010000000000000001 /* main.mm in Sources */,
+				A10000010000000000000002 /* AppDelegate.mm in Sources */,
+				A10000010000000000000003 /* EngineHost.cpp in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A80000010000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Debug; };
+		A80000010000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Release; };
+		A80000010000000000000003 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+			ARCHS = arm64;
+			CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+			CLANG_CXX_LIBRARY = "libc++";
+			CODE_SIGNING_ALLOWED = NO;
+			CODE_SIGNING_REQUIRED = NO;
+			DEFINES_MODULE = NO;
+			GCC_PREPROCESSOR_DEFINITIONS = ("$(inherited)", "APPLE=1", "_APPLE=1", "IOS=1", "_IOS=1", "POSIX=1", "_POSIX=1", "PLATFORM_POSIX=1", "GNUC", "NO_HOOK_MALLOC", "NO_MEMOVERRIDE_NEW_DELETE", "NO_MALLOC_OVERRIDE", "REMEMBER_ALLOC_SIZE_FOR_VALGRIND=1", "TIER1_STATIC_LIB=1", "STATIC_TIER0=1", "TIER0_DLL_EXPORT=1", "NO_STEAM=1", "NDEBUG");
+			HEADER_SEARCH_PATHS = ("$(UPSTREAM_DIR)/public", "$(UPSTREAM_DIR)/public/tier0", "$(UPSTREAM_DIR)/public/tier1", "$(UPSTREAM_DIR)/public/tier2", "$(UPSTREAM_DIR)/public/tier3", "$(UPSTREAM_DIR)/common", "$(UPSTREAM_DIR)/tier0", "$(UPSTREAM_DIR)/tier1", "$(UPSTREAM_DIR)/vstdlib", "$(UPSTREAM_DIR)/vpklib", "$(UPSTREAM_DIR)/tier2", "$(UPSTREAM_DIR)/appframework", "$(UPSTREAM_DIR)/filesystem", "$(UPSTREAM_DIR)/external/vpc/public", "$(UPSTREAM_DIR)/utils/lzma/C", "$(SRCROOT)/../ci/phase3-ios");
+			INFOPLIST_FILE = CSSourceIOS/Info.plist;
+			OTHER_LDFLAGS = ("-force_load", "$(PHASE3_BUILD_ROOT)/ios-tier1/libsource-tier1-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-tier0/libsource-tier0-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-vstdlib/libsource-vstdlib-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-phase3/archives/libsource-phase3-appframework-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-phase3/archives/libsource-phase3-filesystem-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-phase3/archives/libsource-phase3-vpklib-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-phase3/archives/libsource-phase3-tier2-ios-arm64.a", "-lc++", "-lpthread", "-liconv");
+			PRODUCT_BUNDLE_IDENTIFIER = org.cssource.ios;
+			PRODUCT_NAME = CSSourceIOS;
+			TARGETED_DEVICE_FAMILY = "1,2";
+		}; name = Debug; };
+		A80000010000000000000004 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
+			ARCHS = arm64;
+			CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+			CLANG_CXX_LIBRARY = "libc++";
+			CODE_SIGNING_ALLOWED = NO;
+			CODE_SIGNING_REQUIRED = NO;
+			DEFINES_MODULE = NO;
+			GCC_PREPROCESSOR_DEFINITIONS = ("$(inherited)", "APPLE=1", "_APPLE=1", "IOS=1", "_IOS=1", "POSIX=1", "_POSIX=1", "PLATFORM_POSIX=1", "GNUC", "NO_HOOK_MALLOC", "NO_MEMOVERRIDE_NEW_DELETE", "NO_MALLOC_OVERRIDE", "REMEMBER_ALLOC_SIZE_FOR_VALGRIND=1", "TIER1_STATIC_LIB=1", "STATIC_TIER0=1", "TIER0_DLL_EXPORT=1", "NO_STEAM=1", "NDEBUG");
+			HEADER_SEARCH_PATHS = ("$(UPSTREAM_DIR)/public", "$(UPSTREAM_DIR)/public/tier0", "$(UPSTREAM_DIR)/public/tier1", "$(UPSTREAM_DIR)/public/tier2", "$(UPSTREAM_DIR)/public/tier3", "$(UPSTREAM_DIR)/common", "$(UPSTREAM_DIR)/tier0", "$(UPSTREAM_DIR)/tier1", "$(UPSTREAM_DIR)/vstdlib", "$(UPSTREAM_DIR)/vpklib", "$(UPSTREAM_DIR)/tier2", "$(UPSTREAM_DIR)/appframework", "$(UPSTREAM_DIR)/filesystem", "$(UPSTREAM_DIR)/external/vpc/public", "$(UPSTREAM_DIR)/utils/lzma/C", "$(SRCROOT)/../ci/phase3-ios");
+			INFOPLIST_FILE = CSSourceIOS/Info.plist;
+			OTHER_LDFLAGS = ("-force_load", "$(PHASE3_BUILD_ROOT)/ios-tier1/libsource-tier1-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-tier0/libsource-tier0-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-vstdlib/libsource-vstdlib-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-phase3/archives/libsource-phase3-appframework-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-phase3/archives/libsource-phase3-filesystem-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-phase3/archives/libsource-phase3-vpklib-ios-arm64.a", "-force_load", "$(PHASE3_BUILD_ROOT)/ios-phase3/archives/libsource-phase3-tier2-ios-arm64.a", "-lc++", "-lpthread", "-liconv");
+			PRODUCT_BUNDLE_IDENTIFIER = org.cssource.ios;
+			PRODUCT_NAME = CSSourceIOS;
+			TARGETED_DEVICE_FAMILY = "1,2";
+		}; name = Release; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A60000010000000000000001 /* Project */ = {isa = XCConfigurationList; buildConfigurations = (A80000010000000000000001, A80000010000000000000002); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A60000010000000000000002 /* Target */ = {isa = XCConfigurationList; buildConfigurations = (A80000010000000000000003, A80000010000000000000004); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = A70000010000000000000001;
+}
