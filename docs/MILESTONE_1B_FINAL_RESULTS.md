@@ -9,13 +9,13 @@
 | Gate | Статус | Доказательство |
 |---|---|---|
 | M1B-A Backend audit | **VERIFIED (source audit)** | точные upstream и thirdparty SHAs, call graph, manifests и SDL inputs локально проверены |
-| M1B-B ARM64 dependency build и linking | **BLOCKED AT SOURCE COMPILE** | run `49004090659` на полном repository tree прошёл ANGLE/SDL gates, waf configure и Portal guard; server target остановился на отсутствующем generated `spawn_helper_nut.h`. Добавлен генератор заголовка из pinned `spawn_helper.nut`; следующий build ожидает публикации |
+| M1B-B ARM64 dependency build и linking | **BLOCKED AT SOURCE COMPILE** | run `49004973012` подтвердил generated `spawn_helper_nut.h`; compile дошёл дальше, затем остановился на duplicate `UTIL_GetLocalPlayerOrListenServerHost` в `point_devshot_camera.cpp` vs inline `util.h`. Добавлен patch для удаления duplicate; следующий build ожидает публикации |
 | M1B-C context/device/surface/present | **NOT RUN** | нет macOS build artifact/runtime или доступного Simulator в этой среде |
 | M1B-D Material System integration | **NOT RUN** | текущий `EngineHost` не содержит upstream graphics AppSystem graph; полный engine build/runtime gate ещё не запущен |
 | M1B-E First Source Renderer Frame | **NOT VERIFIED** | Source render operations/present/screenshot отсутствуют |
 | Phase 0–3 regression | **PHASE 3 VERIFIED** | run `49002327885` на текущем опубликованном SHA успешно прошёл прежние bootstrap regression gates; это не renderer proof |
 | Git UTF-8 validation | **VERIFIED** | Phase 0 run `49002299103` прошёл metadata audit и commit message validation на текущем SHA |
-| Remote macOS workflow | **DEPENDENCY GATES VERIFIED; SOURCE COMPILE BLOCKED** | run `49004090659`: ANGLE/SDL успешны, Source compile остановлен на `spawn_helper_nut.h`; run `49004100158` отменён вручную до окончания той же компиляции |
+| Remote macOS workflow | **DEPENDENCY GATES VERIFIED; SOURCE COMPILE BLOCKED** | run `49004973012`: ANGLE/SDL и generated header прошли; Source compile остановлен на duplicate devshot helper |
 
 ## B. Реализованные изменения
 
@@ -30,6 +30,9 @@
 - `ci/phase3-ios/generate_spawn_helper_header.py` воспроизводит
   `spawn_helper_nut.h` из pinned `game/server/spawn_helper.nut`, требуемый
   существующим `point_template.cpp` и обычно создаваемый Valve VPC build.
+- `ci/phase3-ios/patch_devshot_local_player.py` убирает локальный duplicate
+  `UTIL_GetLocalPlayerOrListenServerHost`; `point_devshot_camera.cpp` использует
+  уже объявленную inline реализацию из `game/server/util.h`.
 - `ci/phase3-ios/verify_angle_assets.py` загружает exact
   release archives, сверяет pinned SHA-256, безопасно извлекает framework, проверяет
   license, SDK platform, architecture, minimum OS и linker load commands.
@@ -38,9 +41,9 @@
   slices; все эти gates прошли на Xcode 16.4 в run `49001400422`.
 - `.github/workflows/ios-milestone1b-renderer.yml` выполняет macOS source audit,
   ANGLE verification, SDL matrix build и попытку pinned upstream device build;
-  run `49004090659` прошёл source audit, dependency builds, waf configure и
-  компиляцию до `point_template.cpp`; остановился на отсутствующем generated
-  `spawn_helper_nut.h`. Генератор добавлен в workflow для следующего retry.
+  run `49004973012` прошёл source audit, dependency builds и compilation через
+  `point_template.cpp` после генерации `spawn_helper_nut.h`; затем остановился на
+  duplicate devshot helper. Удаляющий duplicate patch добавлен в workflow.
 - В существующий Phase 3 workflow добавлен Gate A, он не заменяет прежние фазы.
 - Обновлены архитектурная документация, ADR 0006, dependency status, build guide,
   renderer bring-up report.
@@ -49,8 +52,9 @@
 
 Удалённый macOS runner выполнил Xcode 16.4 builds для SDL iPhoneOS и Simulator
 ARM64, проверил architectures через `lipo` и собрал SDL2 XCFramework. Pinned
-Source configure прошёл после manifest и Portal guard corrections; compile остановлен
-на отсутствующем generated header `spawn_helper_nut.h` в `point_template.cpp`.
+Source configure прошёл; compile прошёл `point_template.cpp` после генерации
+`spawn_helper_nut.h`, затем остановился на duplicate helper в
+`point_devshot_camera.cpp`.
 
 | Компонент | Pin/version | Источник/license | Build result |
 |---|---|---|---|
@@ -100,14 +104,15 @@ Source render-operation markers. Последний успешный Phase 3 Sim
 
 ## F–H. Git, CI и ограничения
 
-- Опубликованный remote SHA-256 tip — `9216691241ad9140f4a0eb424ba6df6605d325070b5329e2d334e2af7e19c61c`;
+- Опубликованный remote SHA-256 tip — `bce55de550e7005a994608bcf8489c934c9d0c189df5328c7dbd1c9c99040c36`;
   локальная repo SHA-1 `main` остаётся `19efe1d2c0efc651427e229acd2df0f65dd8bdaa`.
   Remote history включает commits
   `cf91c928f5a948bb4d882f7b647aa7ca404713b151b989b232c2aab6b871a2d3` и
   `b5ff668abe191f73d5cc6cf5d901309143e28d91289b613e76c05a82d0f6e2c5`,
   `2d331e49696761a1807d1386902f8c1be1bc52017437e222e71a2509965cdc59` и
   `e67fdb01365dbd3c35ea3de2763e4022c84526f433ae9ded64edd610c8d324e4`.
-  Также опубликован follow-up `9216691241ad9140f4a0eb424ba6df6605d325070b5329e2d334e2af7e19c61c`.
+  Последующие fast-forward commits добавили renderer workflow и исправления build tree;
+  текущий tip содержит все исходные директории и новый generated-header gate.
 - Backup ref `refs/heads/archive/pre-utf8-commit-message-recovery-20261212T154019Z`
   сохранён. Remote tree не был force-pushed или переписан.
 - Предыдущие успешные workflow: `48993091136` — Phase 3 push на старом tree;
@@ -124,8 +129,9 @@ Source render-operation markers. Последний успешный Phase 3 Sim
 
 ## I. Следующий этап
 
-1. Запустить renderer workflow с точечным Portal guard для `GetScriptInstance()`;
-   далее исправлять только подтверждённые compile/link errors.
+1. Дождаться renderer run `49004973012`; если Source compile проходит, проверить
+   archive/link gates и сохранить hashes artifacts; при ошибке исправлять первую
+   подтверждённую причину.
 2. Проверить Source target artifacts и ANGLE Mach-O/platform/deployment
    compatibility по macOS logs.
 3. На macOS собрать upstream device target и отдельный SDL/ANGLE Simulator linker
