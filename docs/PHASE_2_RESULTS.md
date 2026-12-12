@@ -1,7 +1,7 @@
 # Phase 2: Tier0 / platform / Engine Core link gate
 
 Дата начала: **2026-12-12**
-Статус: **IN PROGRESS — compile/archive gate VERIFIED, Engine Core link probe повторяется после ABI fix**
+Статус: **VERIFIED — compile/archive gate и Engine Core link probe успешно выполнены**
 
 ## Цель и границы
 
@@ -40,20 +40,23 @@ Probe проверяет compile/link/platform metadata и symbol resolution. О
 
 Источник исходного списка — `nm -arch arm64 -u` финального Phase 1.2 archive.
 Apple SDK symbols не считаются engine errors. Engine symbols сопоставлены с
-реальными реализациями в pinned upstream; окончательный статус каждого ряда
-подтверждается `build/phase2/tier1-dependency-map.tsv` после remote run.
+реальными реализациями в pinned upstream; полный raw inventory сохранён в
+`build/phase2/tier1-dependency-map.tsv`. Классификатор сохраняет отдельный
+`UNKNOWN` статус для C++-mangled имён, которые не удалось автоматически
+сопоставить по префиксу; это не linker failure. Итоговый executable link и
+его `NOUNDEFS` header являются проверкой фактического resolution.
 
-| Символ или группа | Реализация | Компонент | Статус до Phase 2 run |
+| Символ или группа | Реализация | Компонент | Phase 2 status |
 |---|---|---|---|
-| `_Error`, `_Warning`, `_Msg`, `_DevMsg` | `tier0/dbg.cpp` | Tier0 diagnostics | VERIFIED по source audit |
-| `_CommandLine_Tier0` | `tier0/commandline.cpp` | Tier0 command line | VERIFIED по source audit |
-| `_Plat_IsInDebugSession`, `_Plat_localtime` | `tier0/platform_posix.cpp` | Tier0/platform | VERIFIED по source audit |
-| `_ThreadGetCurrentId`, `_ThreadInMainThread` | `tier0/threadtools.cpp` | Tier0/platform threading | VERIFIED по source audit |
-| `_LoggingSystem_LogDirect` | `tier0/logging.cpp` | Tier0 logging | VERIFIED по source audit |
-| `_g_pCVar` | `tier1/tier1.cpp` | Tier1 global | VERIFIED в Tier1 archive source set |
-| `_KeyValuesSystem` | `vstdlib/KeyValuesSystem.cpp` | vstdlib | VERIFIED по source audit; link pending |
-| `V_*`, `Q_*`, `CUtlBuffer`, `CUtlString`, `KeyValues` | `tier1/*.cpp` | Tier1 internal | VERIFIED в Tier1 archive |
-| `_LzmaDec_*` | `utils/lzma/C/LzmaDec.c` | Tier1 LZMA | VERIFIED в Tier1 archive |
+| `_Error`, `_Warning`, `_Msg`, `_DevMsg` | `tier0/dbg.cpp` | Tier0 diagnostics | VERIFIED source + link |
+| `_CommandLine_Tier0` | `tier0/commandline.cpp` | Tier0 command line | VERIFIED source + link |
+| `_Plat_IsInDebugSession`, `_Plat_localtime` | `tier0/platform_posix.cpp` | Tier0/platform | VERIFIED source + link |
+| `_ThreadGetCurrentId`, `_ThreadInMainThread` | `tier0/threadtools.cpp` | Tier0/platform threading | VERIFIED source + link |
+| `_LoggingSystem_LogDirect` | `tier0/logging.cpp` | Tier0 logging | VERIFIED source + link |
+| `_g_pCVar` | `tier1/tier1.cpp` | Tier1 global | VERIFIED archive + link |
+| `_KeyValuesSystem` | `vstdlib/KeyValuesSystem.cpp` | vstdlib | VERIFIED source + link |
+| `V_*`, `Q_*`, `CUtlBuffer`, `CUtlString`, `KeyValues` | `tier1/*.cpp` | Tier1 internal | VERIFIED archive + link |
+| `_LzmaDec_*` | `utils/lzma/C/LzmaDec.c` | Tier1 LZMA | VERIFIED archive + link |
 | `malloc`, `free`, `memcpy`, `strlen`, stdio, `iconv`, `clock_gettime` | Apple SDK / libSystem | C/C++/POSIX | SYSTEM dependency |
 | `pthread_*` | Apple SDK / libSystem | pthread | SYSTEM dependency |
 | `__cxa_*`, `__gxx_*`, `__Unwind_*`, libc++ symbols | Apple SDK / libc++ | C/C++ runtime | SYSTEM dependency |
@@ -72,20 +75,20 @@ compile/link boundary или требуют отдельного platform contra
 
 | Unit | Роль | Статус |
 |---|---|---|
-| `commandline.cpp` | `CommandLine_Tier0` | PENDING remote compile |
-| `cpu.cpp` | базовая CPU abstraction | PENDING remote compile |
-| `cpu_posix.cpp` | POSIX CPU path | PENDING remote compile |
-| `dbg.cpp` | `Error`, `Warning`, `Msg`, diagnostics | PENDING remote compile |
-| `fasttimer.cpp` | timer support | PENDING remote compile |
-| `logging.cpp` | logging system | PENDING remote compile |
-| `mem.cpp` | memory error/scratch support | PENDING remote compile |
-| `mem_helpers.cpp` | memory helpers | PENDING remote compile |
-| `minidump.cpp` | portable minidump user-stream functions used by `mem.cpp` | PENDING remote compile |
-| `pme_posix.cpp` | POSIX PME hooks | PENDING remote compile |
-| `platform_posix.cpp` | time, command line, POSIX platform | PENDING remote compile |
-| `threadtools.cpp` | pthread/thread synchronization | PENDING remote compile |
-| `tier0_strtools.cpp` | Tier0 string helpers | PENDING remote compile |
-| `vprof.cpp` | profiling symbols required by headers | PENDING remote compile |
+| `commandline.cpp` | `CommandLine_Tier0` | VERIFIED compile + archive + link |
+| `cpu.cpp` | базовая CPU abstraction | VERIFIED compile + archive + link |
+| `cpu_posix.cpp` | POSIX CPU path | VERIFIED compile + archive + link |
+| `dbg.cpp` | `Error`, `Warning`, `Msg`, diagnostics | VERIFIED compile + archive + link |
+| `fasttimer.cpp` | timer support | VERIFIED compile + archive + link |
+| `logging.cpp` | logging system | VERIFIED compile + archive + link |
+| `mem.cpp` | memory error/scratch support | VERIFIED compile + archive + link |
+| `mem_helpers.cpp` | memory helpers | VERIFIED compile + archive + link |
+| `minidump.cpp` | portable minidump user-stream functions used by `mem.cpp` | VERIFIED compile + archive + link |
+| `pme_posix.cpp` | POSIX PME hooks | VERIFIED compile + archive + link |
+| `platform_posix.cpp` | time, command line, POSIX platform | VERIFIED compile + archive + link |
+| `threadtools.cpp` | pthread/thread synchronization | VERIFIED compile + archive + link |
+| `tier0_strtools.cpp` | Tier0 string helpers | VERIFIED compile + archive + link |
+| `vprof.cpp` | profiling symbols required by headers | VERIFIED compile + archive + link |
 
 `tier0/wscript` также перечисляет дополнительные POSIX units
 `assert_dialog.cpp`, `cpumonitoring.cpp`, `PMELib.cpp`, `progressbar.cpp`,
@@ -123,16 +126,40 @@ archives подключаются через `-force_load`. Затем сохр�
 
 ## Remote result
 
-Run `48978430310` подтвердил `Tier1 48/48`, `Tier0 14/14` и `vstdlib 3/3`
-translation units, а также создание трёх реальных ARM64 archives. Его link
-probe был **BLOCKED** на duplicate symbol `ApplyDiffs` при `-force_load` всего
-Tier1 archive: upstream archive содержит альтернативные реальные
-`diff.cpp`/`undiff.cpp` implementations. Текущий probe оставляет Tier1 archive
-в штатном extraction mode и принудительно загружает только Tier0/vstdlib;
-следующий run должен отдельно подтвердить link outcome.
+Run `48978700981` подтвердил `Tier1 48/48`, `Tier0 14/14` и `vstdlib 3/3`
+translation units, создание трёх реальных ARM64 archives и успешный Engine
+Core link probe. Artifact:
+`ios-phase2-arm64-683459a360d4d8f74da7ef06df678262751950d4feb50aadedfaacd2da0f67c4`.
+Artifact API: `https://api.github.com/repos/GeORgick777/cssource-ios/actions/artifacts/16618154654/zip`.
 
-Этот раздел заполняется после выполнения
-[Phase 2 workflow](../.github/workflows/ios-phase2-link.yml) фактическими:
+| Проверка | VERIFIED result |
+|---|---|
+| Actions run | [48978700981](https://github.com/GeORgick777/cssource-ios/actions/runs/48978700981) |
+| Workflow commit | `683459a360d4d8f74da7ef06df678262751950d4feb50aadedfaacd2da0f67c4` |
+| Tier1 compile/archive | 48/48 units, 48 archive objects |
+| Tier0 compile/archive | 14/14 units, 14 archive objects |
+| vstdlib compile/archive | 3/3 units, 3 archive objects |
+| Tier1 archive SHA-256 | `c9d6c83c1236b299768a201a8056afb8f9f9ebfe3a8ff9a24e81b55d9a290679` |
+| Tier0 archive SHA-256 | `2e65cf36c5ba07a2087cedad65faa24e5dd6a7333d9d8f8e16d6d6c23779f5f8` |
+| vstdlib archive SHA-256 | `65f21831c657b82dc6e777588f6755e91aa5af93d3473f254456fa9a52c5c5d8` |
+| Probe binary | `Mach-O 64-bit executable arm64` |
+| Probe Mach-O header | `EXECUTE`, `ARM64`, `NOUNDEFS`, `PIE` |
+| Probe `LC_BUILD_VERSION` | platform `2` (iOS), min OS `15.0`, SDK `18.5` |
+| Probe SHA-256 | `feff69b37b7fffb19958ef41cefc843e1395f658dcbb7fedcc042da5eb3ef4f4` |
+| Probe `nm -u` | 139 только Apple/libc++/POSIX/pthread runtime imports; engine symbols отсутствуют |
+
+`diff.cpp` и `undiff.cpp` сохранены в Tier1 archive как upstream real objects;
+probe подключает Tier1 обычным archive extraction, а Tier0/vstdlib через
+`-force_load`, поэтому alternative `ApplyDiffs` implementations не создают
+искусственный duplicate-symbol failure.
+
+Результат этого run — **VERIFIED compile/archive/link boundary**. Он не
+подтверждает runtime execution, code signing, device launch, renderer,
+filesystem/GameData integration или CS:S gameplay.
+
+Фактические данные из
+[Phase 2 workflow](../.github/workflows/ios-phase2-link.yml) сохранены в artifact
+и отражены выше:
 
 - Run ID и Actions URL;
 - counts для Tier1, Tier0 и vstdlib;
@@ -142,11 +169,11 @@ Tier1 archive: upstream archive содержит альтернативные р
 - SHA-256 каждого archive и executable;
 - точной границей VERIFIED / PARTIAL / BLOCKED.
 
-До этого remote evidence Phase 2 имеет статус **PARTIAL / PENDING**.
+Remote evidence Phase 2 имеет статус **VERIFIED для compile/archive/link boundary**.
 
 ## Следующий gate
 
-Если probe завершится успешно, следующий этап — расширить compile/link inventory
-реальными `filesystem`, `appframework`, `mathlib`, `tier2` и `tier3` units,
-начиная с unresolved symbols probe. Если probe заблокирован, исправляется
-первая подтверждённая compile или link причина, а не добавляются заглушки.
+Следующий этап — расширить compile/link inventory реальными `filesystem`,
+`appframework`, `mathlib`, `tier2` и `tier3` units, начиная с unresolved
+symbols probe. Runtime, renderer, audio, UIKit lifecycle, signing/device launch
+и CS:S gameplay остаются последующими gates.

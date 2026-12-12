@@ -102,8 +102,15 @@ The next dependency edge is:
 
 ```text
 Tier1 archive -> tier0/platform -> tier2/tier3/vstdlib/mathlib
-              -> appframework/filesystem -> Engine Core -> client/game modules
+               -> appframework/filesystem -> Engine Core -> client/game modules
 ```
+
+Phase 2 verified the first selected edge with real artifacts: 48 Tier1 objects,
+14 POSIX/iOS Tier0 objects and 3 vstdlib objects link into an ARM64 iOS Mach-O
+probe. The probe is intentionally narrower than the full runtime: `engine/`,
+tier2/tier3, filesystem, renderer, audio, UIKit lifecycle and GameData remain
+separate gates. The verified boundary is documented in
+`docs/PHASE_2_RESULTS.md` and run `48978700981`.
 
 The Phase 1.2 driver intentionally remains direct Apple Clang orchestration. The
 selected upstream build system is Waf, and the immediate goal is an exact,

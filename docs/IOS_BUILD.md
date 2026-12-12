@@ -84,6 +84,27 @@ system APIs; this is an input to Engine Core linking, not a failed archive.
 
 Verified full Tier1 run: [48975389712](https://github.com/GeORgick777/cssource-ios/actions/runs/48975389712).
 
+## Phase 2 Tier0 / Engine Core link gate
+
+The reproducible Phase 2 entry point is:
+
+```text
+.github/workflows/ios-phase2-link.yml
+```
+
+It fetches the same pinned upstream commit, builds the real POSIX/iOS Tier0
+subset, builds the real `vstdlib/cvar.cpp`, `KeyValuesSystem.cpp` and `random.cpp`
+units, and links a thin probe against the real archives. Tier1 is passed as a
+normal archive so the upstream `diff.cpp`/`undiff.cpp` alternative objects remain
+available without forcing both duplicate `ApplyDiffs` definitions; Tier0 and
+vstdlib are force-loaded to exercise their full selected boundaries.
+
+Verified Phase 2 run: [48978700981](https://github.com/GeORgick777/cssource-ios/actions/runs/48978700981).
+The resulting executable is ARM64 Mach-O with `LC_BUILD_VERSION` platform 2,
+minimum iOS 15.0 and SDK 18.5. Its `NOUNDEFS` header and `nm -u` output contain
+only Apple/C++/POSIX/pthread runtime dependencies. This is a compile/archive/link
+gate, not a signed application or device/runtime result.
+
 An object file is not an executable, an application, or a complete Source
 Engine. A static archive is not an installable iOS product. These distinctions
 are retained in the Phase 1 report.

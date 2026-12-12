@@ -9,7 +9,9 @@ external prerequisite prevents the step.
 | Apple Clang/Xcode/iPhoneOS SDK | GitHub `macos-15` runner and `xcrun` | **VERIFIED**: Xcode 16.4, iOS SDK 18.5 | Run `48975389712` succeeded |
 | Source `tier1/checksum_crc.cpp` | `tier1/checksum_crc.cpp` in pinned primary SHA | **VERIFIED** `arm64-apple-ios` compile | Run `48975389712` succeeded |
 | Source tier1 headers | `public/tier1`, `public/tier0` | **VERIFIED** included by direct compile command | Run `48975389712` succeeded |
-| Source tier0 library | Upstream `tier0/wscript` | Not linked in this increment | **NOT STARTED** |
+| Source tier0 library | `ci/tier0-ios/build_tier0.sh`, POSIX/iOS upstream units | **VERIFIED** compile/archive/link | Phase 2 run `48978700981` |
+| Source vstdlib boundary | `cvar.cpp`, `KeyValuesSystem.cpp`, `random.cpp` | **VERIFIED** compile/archive/link | Phase 2 run `48978700981` |
+| Engine Core link probe | Real Tier1 + Tier0 + vstdlib archives | **VERIFIED** arm64 executable link | Phase 2 run `48978700981` |
 | SDL2 | Upstream iOS dependency scripts/framework path | Requires separate dependency build | **NOT STARTED** |
 | ANGLE/EGL/GLES | Upstream `scripts/ios/fetch-angle.sh`, `package-ipa.sh` | Framework supply chain and link require verification | **NOT STARTED** |
 | UIKit lifecycle | Upstream SDL/launcher iOS code | No application target in this increment | **NOT STARTED** |
@@ -30,7 +32,7 @@ external prerequisite prevents the step.
 | Common Tier1 archive | **VERIFIED** | Run `48975389712`: 48 real objects archived |
 | `pathmatch.cpp` | **VERIFIED** | Explicitly measured and compiled for iOS ARM64 |
 | Win32-conditional units | **VERIFIED** | `KeyValues.cpp`, `interface.cpp`, `NetAdr.cpp`, `memstack.cpp`, `uniqueid.cpp` compiled under iOS defines |
-| Engine Core handoff | **LIKELY** | `engine/wscript` identifies tier0/tier1/tier2/tier3/vstdlib/mathlib and external libraries |
+| Engine Core handoff | **VERIFIED boundary / incomplete runtime** | Phase 2 resolves the selected Tier1/Tier0/vstdlib boundary; engine/tier2/tier3 and runtime remain next gates |
 
 ### Confirmed first-run blockers
 
@@ -49,3 +51,12 @@ Tier0 functions, C/C++ runtime, POSIX, pthread и system APIs. Они докум
 object verification при этом прошли успешно.
 
 GameData remains external user data and is not fetched, bundled or committed.
+
+## Phase 2 result
+
+Run `48978700981` подтвердил 48/48 Tier1, 14/14 Tier0, 3/3 vstdlib
+translation units, три ARM64 archives и `Mach-O arm64` Engine Core link probe
+с iOS minimum OS 15.0 / SDK 18.5. Executable имеет `NOUNDEFS`; его `nm -u`
+содержит только Apple runtime, POSIX, pthread и libc++ symbols. Это подтверждает
+выбранную compile/archive/link boundary, но не runtime, signing, device launch
+или gameplay.
