@@ -9,13 +9,13 @@
 | Gate | Статус | Доказательство |
 |---|---|---|
 | M1B-A Backend audit | **VERIFIED (source audit)** | точные upstream и thirdparty SHAs, call graph, manifests и SDL inputs локально проверены |
-| M1B-B ARM64 dependency build и linking | **BLOCKED AT SOURCE COMPILE** | run `49002314733` прошёл ANGLE/SDL gates, waf configure и скомпилировал до task 1637/2207; затем три ошибки `g_pScriptVM` в `game/shared/baseentity_shared.cpp` остановили server target; добавлен targeted Portal guard для retry |
+| M1B-B ARM64 dependency build и linking | **BLOCKED AT SOURCE COMPILE** | run `49004090659` на полном repository tree прошёл ANGLE/SDL gates, waf configure и Portal guard; server target остановился на отсутствующем generated `spawn_helper_nut.h`. Добавлен генератор заголовка из pinned `spawn_helper.nut`; следующий build ожидает публикации |
 | M1B-C context/device/surface/present | **NOT RUN** | нет macOS build artifact/runtime или доступного Simulator в этой среде |
 | M1B-D Material System integration | **NOT RUN** | текущий `EngineHost` не содержит upstream graphics AppSystem graph; полный engine build/runtime gate ещё не запущен |
 | M1B-E First Source Renderer Frame | **NOT VERIFIED** | Source render operations/present/screenshot отсутствуют |
 | Phase 0–3 regression | **PHASE 3 VERIFIED** | run `49002327885` на текущем опубликованном SHA успешно прошёл прежние bootstrap regression gates; это не renderer proof |
 | Git UTF-8 validation | **VERIFIED** | Phase 0 run `49002299103` прошёл metadata audit и commit message validation на текущем SHA |
-| Remote macOS workflow | **DEPENDENCY GATES VERIFIED; SOURCE COMPILE BLOCKED** | run `49002314733`, step Source AppSystems/renderer завершился ошибкой `g_pScriptVM` в Portal-only script instance path при non-Portal build |
+| Remote macOS workflow | **DEPENDENCY GATES VERIFIED; SOURCE COMPILE BLOCKED** | run `49004090659`: ANGLE/SDL успешны, Source compile остановлен на `spawn_helper_nut.h`; run `49004100158` отменён вручную до окончания той же компиляции |
 
 ## B. Реализованные изменения
 
@@ -27,6 +27,9 @@
 - `ci/phase3-ios/patch_vscript_guard.py` ограничивает Portal-only
   `CBaseEntity::GetScriptInstance()` вызовы `g_pScriptVM` условием `PORTAL2`,
   устраняя подтверждённый compile failure в non-Portal CS:S target.
+- `ci/phase3-ios/generate_spawn_helper_header.py` воспроизводит
+  `spawn_helper_nut.h` из pinned `game/server/spawn_helper.nut`, требуемый
+  существующим `point_template.cpp` и обычно создаваемый Valve VPC build.
 - `ci/phase3-ios/verify_angle_assets.py` загружает exact
   release archives, сверяет pinned SHA-256, безопасно извлекает framework, проверяет
   license, SDK platform, architecture, minimum OS и linker load commands.
@@ -35,9 +38,9 @@
   slices; все эти gates прошли на Xcode 16.4 в run `49001400422`.
 - `.github/workflows/ios-milestone1b-renderer.yml` выполняет macOS source audit,
   ANGLE verification, SDL matrix build и попытку pinned upstream device build;
-  run `49002314733` прошёл source audit и dependency builds, waf configure и
-  компиляцию 1637/2207 задач; server target остановился на отсутствующем
-  `g_pScriptVM` в Portal-only ветке, для следующего retry добавлен guard patch.
+  run `49004090659` прошёл source audit, dependency builds, waf configure и
+  компиляцию до `point_template.cpp`; остановился на отсутствующем generated
+  `spawn_helper_nut.h`. Генератор добавлен в workflow для следующего retry.
 - В существующий Phase 3 workflow добавлен Gate A, он не заменяет прежние фазы.
 - Обновлены архитектурная документация, ADR 0006, dependency status, build guide,
   renderer bring-up report.
@@ -46,8 +49,8 @@
 
 Удалённый macOS runner выполнил Xcode 16.4 builds для SDL iPhoneOS и Simulator
 ARM64, проверил architectures через `lipo` и собрал SDL2 XCFramework. Pinned
-Source configure прошёл после manifest correction; Source compile дошёл до 1637/2207
-задач и остановился на трёх ссылках на `g_pScriptVM`.
+Source configure прошёл после manifest и Portal guard corrections; compile остановлен
+на отсутствующем generated header `spawn_helper_nut.h` в `point_template.cpp`.
 
 | Компонент | Pin/version | Источник/license | Build result |
 |---|---|---|---|

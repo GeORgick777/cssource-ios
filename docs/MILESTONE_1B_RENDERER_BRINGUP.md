@@ -4,9 +4,10 @@
 Общий статус: **IN PROGRESS**. Gate A статического аудита исходников пройден;
 ANGLE assets прошли macOS verification; SDL iPhoneOS+Simulator ARM64 static
 archives и XCFramework собраны. Source device compile прошёл waf configure и
-остановился на `g_pScriptVM` в Portal-only коде для не-Portal target; для retry
-добавлен узкий source guard. Graphics runtime, Source integration в app и First
-Source Render не запускались.
+прошёл Portal guard и остановился на отсутствующем generated `spawn_helper_nut.h`
+для `point_template.cpp`; добавлен воспроизводимый генератор из pinned `.nut`
+source. Graphics runtime, Source integration в app и First Source Render не
+запускались.
 
 ## Фактическая графическая архитектура
 
@@ -81,7 +82,7 @@ UIApplication/event loop и не добавлялся конкурирующий
 |---|---|---|
 | M1B-A Dependency/source audit | **VERIFIED** | audit tool подтвердил exact upstream и thirdparty SHA, manifests; runtime claims остаются false |
 | M1B-B0 ANGLE asset integrity | **VERIFIED (local)** | device+Simulator SHA совпали с GitHub release metadata; archive contents inspected; Mach-O ждёт macOS |
-| M1B-B dependency build/link | **SDL VERIFIED; SOURCE COMPILE BLOCKED** | run `49002314733` прошёл ANGLE/SDL и waf configure; compile остановлен на трёх ошибках `g_pScriptVM` в `baseentity_shared.cpp`; добавлен narrow Portal guard patch |
+| M1B-B dependency build/link | **SDL VERIFIED; SOURCE COMPILE BLOCKED** | run `49004090659` прошёл ANGLE/SDL, waf configure и Portal guard; compile остановлен на отсутствующем `spawn_helper_nut.h`; header generator добавлен для retry |
 | M1B-C context/device/surface/present | **NOT STARTED** | app runtime graphics context/device/surface/present ещё не создавались |
 | M1B-D Material System Source integration | **NOT STARTED** | `EngineHost` регистрирует только CVar/filesystem, engine/material systems отсутствуют |
 | M1B-E First Source Render | **NOT VERIFIED** | нет Source render operations/present evidence |
@@ -90,11 +91,11 @@ UIApplication/event loop и не добавлялся конкурирующий
 waf manifest adaptation к временному pinned checkout: удаляется отсутствующая
 безусловная `vscript` project entry для текущего `hl2` target, при этом две
 conditional Portal/Portal 2 entries остаются. Static patch logic проверен на
-копии pinned `wscript`. Run `49002314733` дошёл до Source compilation (1637/2207
-задач) и остановился на Portal-only ссылках `g_pScriptVM` в non-Portal game
-target. `ci/phase3-ios/patch_vscript_guard.py` добавлен для следующего retry;
-archive/link gates ещё не пройдены. Graphics runtime и screenshots не
-подтверждены.
+копии pinned `wscript`. Run `49004090659` дошёл до Source compilation и остановился
+на отсутствующем generated header `game/server/spawn_helper_nut.h` в
+`point_template.cpp`. `ci/phase3-ios/generate_spawn_helper_header.py` добавлен для
+следующего retry; archive/link gates ещё не пройдены. Graphics runtime и
+screenshots не подтверждены.
 
 ## Матрица используемых Source interfaces
 
