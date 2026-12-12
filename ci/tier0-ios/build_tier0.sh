@@ -61,6 +61,7 @@ CXX_FLAGS=(-std=c++17 "${COMMON_FLAGS[@]}" -include "$UPSTREAM_DIR/tier0/pch_tie
 # Реальный POSIX/iOS dependency layer из tier0/wscript. Desktop diagnostics,
 # Windows resources и allocator overrides сознательно не входят в этот gate.
 SOURCES=(
+  tier0/assert_dialog.cpp
   tier0/commandline.cpp
   tier0/cpu.cpp
   tier0/cpu_posix.cpp
@@ -75,6 +76,7 @@ SOURCES=(
   tier0/threadtools.cpp
   tier0/tier0_strtools.cpp
   tier0/vprof.cpp
+  tier0/vcrmode_posix.cpp
 )
 
 : > "$MANIFEST"
