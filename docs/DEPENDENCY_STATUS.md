@@ -1,0 +1,101 @@
+# Dependency status across verified Phase 1–3 boundaries
+
+Status terms: **VERIFIED** means observed in source or a completed build log;
+**UNKNOWN** means not yet proven by this Phase 1 run; **BLOCKED** means an
+external prerequisite prevents the step.
+
+| Component | Source/configuration | iOS ARM64 status | Current Phase 1 result |
+|---|---|---|---|
+| Apple Clang/Xcode/iPhoneOS SDK | GitHub `macos-15` runner and `xcrun` | **VERIFIED**: Xcode 16.4, iOS SDK 18.5 | Run `48975389712` succeeded |
+| Source `tier1/checksum_crc.cpp` | `tier1/checksum_crc.cpp` in pinned primary SHA | **VERIFIED** `arm64-apple-ios` compile | Run `48975389712` succeeded |
+| Source tier1 headers | `public/tier1`, `public/tier0` | **VERIFIED** included by direct compile command | Run `48975389712` succeeded |
+| Source tier0 library | `ci/tier0-ios/build_tier0.sh`, POSIX/iOS upstream units | **VERIFIED** compile/archive/link | Phase 2 run `48978700981` |
+| Source vstdlib boundary | `cvar.cpp`, `KeyValuesSystem.cpp`, `random.cpp` | **VERIFIED** compile/archive/link | Phase 2 run `48978700981` |
+| Engine Core link probe | Real Tier1 + Tier0 + vstdlib archives | **VERIFIED** arm64 executable link | Phase 2 run `48978700981` |
+| SDL2 | Upstream iOS dependency scripts/framework path | Requires separate dependency build | **NOT STARTED** |
+| ANGLE/EGL/GLES | Upstream `scripts/ios/fetch-angle.sh`, `package-ipa.sh` | Framework supply chain and link require verification | **NOT STARTED** |
+| UIKit lifecycle | `ios/CSSourceIOS` UIKit host | Bootstrap lifecycle launched twice in iOS Simulator | **VERIFIED** run `48989373764` |
+| Touch input | SDL iOS path and Source input integration | No runtime event test | **NOT STARTED** |
+| Audio | SDL/CoreAudio plus Source sound system | No linked audio target | **NOT STARTED** |
+| Filesystem/GameData | Source `IFileSystem` bootstrap and sandbox host path | AppSystem setup/search path lifecycle ran in Simulator; no actual CS:S content loaded | **VERIFIED boundary** run `48989373764` |
+| CStrike client/server/shared | Upstream tree inventory | Not compiled in this increment | **NOT STARTED** |
+| Apple signing/device launch | Apple Developer identity and iPhone 14 Pro | Not available in current session | **BLOCKED** |
+
+## Phase 1.2 Tier1 status after final remote build
+
+| Area | Status | Evidence/next check |
+|---|---|---|
+| Full `tier1` inventory | **VERIFIED** | 47 `.cpp`, 3 local headers, 86 public headers at pinned upstream commit |
+| Upstream extra C unit | **VERIFIED** | `utils/lzma/C/LzmaDec.c` listed by `tier1/wscript` |
+| Automated unit discovery | **VERIFIED** | Run `48975389712` discovered and processed 48 units from the fetched tree |
+| Individual Tier1 compile results | **VERIFIED** | Run `48975389712`: 48 VERIFIED, 0 BLOCKED, per-unit logs preserved |
+| Common Tier1 archive | **VERIFIED** | Run `48975389712`: 48 real objects archived |
+| `pathmatch.cpp` | **VERIFIED** | Explicitly measured and compiled for iOS ARM64 |
+| Win32-conditional units | **VERIFIED** | `KeyValues.cpp`, `interface.cpp`, `NetAdr.cpp`, `memstack.cpp`, `uniqueid.cpp` compiled under iOS defines |
+| Engine Core handoff | **VERIFIED boundary / incomplete runtime** | Phase 2 resolves the selected Tier1/Tier0/vstdlib boundary; engine/tier2/tier3 and runtime remain next gates |
+
+### Confirmed first-run blockers
+
+| Blocker | Status | Next action |
+|---|---|---|
+| `g_pMemAlloc` in `public/tier1/utlmemory.h:337` | **VERIFIED** root cause and **FIXED** | `REMEMBER_ALLOC_SIZE_FOR_VALGRIND=1` is part of the iOS compile configuration; final run passed |
+| C++17 `register` in `checksum_md5.cpp` | **VERIFIED** root cause and **FIXED** | `-Wno-register` is applied only to this legacy unit; final run passed |
+| `fileio.cpp` `CDirWatcher` declaration mismatch | **VERIFIED** root cause and **FIXED** | Run `48975389712` compiled `fileio.cpp` successfully with deterministic iOS patcher |
+
+## Финальный Tier1 result
+
+Run `48975389712` подтвердил 48/48 translation units и archive
+`libsource-tier1-ios-arm64.a`. `nm -u` показывает внешние symbols, включая
+Tier0 functions, C/C++ runtime, POSIX, pthread и system APIs. Они документируют
+границу следующего Engine Core/tier0 link; static archive creation и iOS ARM64
+object verification при этом прошли успешно.
+
+GameData remains external user data and is not fetched, bundled or committed.
+
+## Phase 2 result
+
+Run `48978700981` подтвердил 48/48 Tier1, 14/14 Tier0, 3/3 vstdlib
+translation units, три ARM64 archives и `Mach-O arm64` Engine Core link probe
+с iOS minimum OS 15.0 / SDK 18.5. Executable имеет `NOUNDEFS`; его `nm -u`
+содержит только Apple runtime, POSIX, pthread и libc++ symbols. Это подтверждает
+выбранную compile/archive/link boundary, но не runtime, signing, device launch
+или gameplay.
+
+## Phase 3 Engine Core bootstrap status
+
+| Component | Status | Evidence / next gate |
+|---|---|---|
+| `appframework/AppSystemGroup.cpp` | **VERIFIED** | Compile/archive/link and real lifecycle: run `48989373764` |
+| `appframework/posixapp.cpp` | **VERIFIED** | Compile/archive/link: run `48989373764` |
+| `public/filesystem_init.cpp` | **VERIFIED** | Compile/archive/link and bootstrap path: run `48989373764` |
+| `filesystem_stdio` selected units | **VERIFIED** | upstream selected subset compiled/archived/linked: run `48989373764` |
+| `vpklib` selected units | **VERIFIED** | packed-store subset compiled/archived/linked: run `48989373764` |
+| `tier2/defaultfilesystem.cpp` | **VERIFIED** | archived and validated: run `48989373764` |
+| `tier2/tier2.cpp` | **VERIFIED** | archived and validated; not force-loaded in probe: run `48989373764` |
+| Static AppSystem bootstrap probe | **VERIFIED** | ARM64 Mach-O link and runtime lifecycle: run `48989373764` |
+| UIKit host application | **VERIFIED** | unsigned iPhoneOS and Simulator app builds: run `48989373764` |
+| Simulator runtime | **VERIFIED** | install, launch, clean shutdown and relaunch: run `48989373764` |
+| Physical device runtime | **BLOCKED** | signing, provisioning and device unavailable |
+| renderer / audio / input | **NEEDS_IOS_ADAPTATION** | separate subsystem integration gates |
+| full `engine/` | **BUILDABLE** | first compile output defines next source set |
+
+## Milestone 1B renderer bring-up audit
+
+| Area | Status | Evidence / next gate |
+|---|---|---|
+| Pinned upstream source audit | **VERIFIED** | `ci/phase3-ios/audit_renderer_backend.py`, pinned SHA checked exactly |
+| Backend decision | **VERIFIED (recorded)** | `shaderapidx9` + DX abstraction → ToGLES; SDL2 drawable; ANGLE/EGL Metal candidate has verified release bytes but unverified Mach-O/deployment/runtime |
+| `shaderapidx9` GL-abstraction device path | **VERIFIED (source inspection)** | `Connect()` calls `ToGLConnectLibraries()` and still calls `Direct3DCreate9()`; ToGLES implements D3D-shaped methods |
+| ToGLES API translation | **VERIFIED (source inventory)** | `dxabstract.cpp` implementations and `public/togles` inline surface inspected; full call graph/build/link not attempted |
+| ToGL license header | **VERIFIED (source inspection)** | `TOGL CODE LICENSE`, MIT terms in public and implementation files |
+| SDL2 pinned source | **VERIFIED (source only)** | submodule SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb`, SDL 2.0.17 and `LICENSE.txt` inspected; no iOS build performed |
+| ANGLE release assets | **VERIFIED (hash + archive metadata)** | device and Simulator ARM64 archives downloaded; SHA-256 matches GitHub release digests; frameworks declare iOS 16.0 (upstream toolchain targets 12.0); Mach-O/platform/runtime linking not verified |
+| Material System + shader graph iOS build | **NOT STARTED** | No renderer units in Phase 3 source manifest |
+| Backend ARM64 build/static link | **NOT STARTED** | Needs macOS CI and restored thirdparty inputs |
+| Graphics context/device/surface/present | **NOT STARTED** | No SDL/ANGLE runtime integration in app |
+| Material System runtime/Source integration | **NOT STARTED** | `EngineHost` registers CVar + filesystem only |
+| Source Renderer First Frame | **NOT VERIFIED** | Source-owned render operations and present required |
+
+Implementation and current unverified state are recorded in
+`docs/PHASE_3_RESULTS.md`, `docs/MILESTONE_1_RESULTS.md` and
+`docs/MILESTONE_1B_RENDERER_BRINGUP.md`.
