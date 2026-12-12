@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <os/log.h>
 #include <string>
 
 CreateInterfaceFn VStdLib_GetICVarFactory();
@@ -42,7 +43,7 @@ public:
       SetError( "IFileSystem interface creation failed" );
       return false;
     }
-    std::fprintf( stderr, "SOURCE_APPSYSTEM_CREATE_OK\n" );
+    os_log( OS_LOG_DEFAULT, "SOURCE_APPSYSTEM_CREATE_OK" );
     return true;
   }
 
@@ -117,8 +118,8 @@ extern "C" int CSSEngineHostStart( const char *gameDataPath )
     return 1;
 
   g_group = new CEngineAppSystemGroup( gameDataPath );
-  std::fprintf( stderr, "ENGINE_HOST_CREATED\n" );
-  std::fprintf( stderr, "SOURCE_BOOTSTRAP_BEGIN\n" );
+  os_log( OS_LOG_DEFAULT, "ENGINE_HOST_CREATED" );
+  os_log( OS_LOG_DEFAULT, "SOURCE_BOOTSTRAP_BEGIN" );
   if ( !g_group->Start() )
   {
     std::strncpy( g_lastError, g_group->LastError(), sizeof( g_lastError ) - 1 );

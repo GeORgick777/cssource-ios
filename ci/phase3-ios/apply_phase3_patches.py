@@ -21,7 +21,7 @@ def main() -> int:
     replace_once(
         source,
         '#include "interface.h"\n',
-        '#include "interface.h"\n#include "tier0/dbg.h"\n',
+        '#include "interface.h"\n#include "tier0/dbg.h"\n#include <os/log.h>\n',
     )
     replace_once(
         source,
@@ -36,7 +36,7 @@ def main() -> int:
     replace_once(
         source,
         "\t// Allow the application to do some work before init\n",
-        '\tMsg( "SOURCE_SYSTEMS_CONNECTED\\n" );\n\tMsg( "[cssource] AppSystem stage=CONNECTION complete\\n" );\n\n\t// Allow the application to do some work before init\n',
+        '\tos_log( OS_LOG_DEFAULT, "SOURCE_SYSTEMS_CONNECTED" );\n\tMsg( "[cssource] AppSystem stage=CONNECTION complete\\n" );\n\n\t// Allow the application to do some work before init\n',
     )
     replace_once(
         source,
@@ -46,7 +46,7 @@ def main() -> int:
     replace_once(
         source,
         "\t// Call Init on all App Systems\n",
-        '\tMsg( "SOURCE_PREINIT_OK\\n" );\n\tMsg( "[cssource] AppSystem stage=PREINITIALIZATION complete\\n" );\n\n\t// Call Init on all App Systems\n',
+        '\tos_log( OS_LOG_DEFAULT, "SOURCE_PREINIT_OK" );\n\tMsg( "[cssource] AppSystem stage=PREINITIALIZATION complete\\n" );\n\n\t// Call Init on all App Systems\n',
     )
     replace_once(
         source,
@@ -56,7 +56,7 @@ def main() -> int:
     replace_once(
         source,
         "\treturn nRetVal;\n}\n\nvoid CAppSystemGroup::OnShutdown()",
-        '\tMsg( "SOURCE_INITSYSTEMS_OK\\n" );\n\tMsg( "SOURCE_BOOTSTRAP_COMPLETE\\n" );\n\tMsg( "[cssource] AppSystem stage=INITIALIZATION complete\\n" );\n\treturn nRetVal;\n}\n\nvoid CAppSystemGroup::OnShutdown()',
+        '\tos_log( OS_LOG_DEFAULT, "SOURCE_INITSYSTEMS_OK" );\n\tos_log( OS_LOG_DEFAULT, "SOURCE_BOOTSTRAP_COMPLETE" );\n\tMsg( "[cssource] AppSystem stage=INITIALIZATION complete\\n" );\n\treturn nRetVal;\n}\n\nvoid CAppSystemGroup::OnShutdown()',
     )
     replace_once(
         source,
@@ -66,7 +66,7 @@ def main() -> int:
     replace_once(
         source,
         "\tDestroy();\n}\n\n\n\t\n//-----------------------------------------------------------------------------\n//\n// This class represents a group",
-        '\tDestroy();\n\tMsg( "SOURCE_SHUTDOWN_COMPLETE\\n" );\n}\n\n\n\t\n//-----------------------------------------------------------------------------\n//\n// This class represents a group',
+        '\tDestroy();\n\tos_log( OS_LOG_DEFAULT, "SOURCE_SHUTDOWN_COMPLETE" );\n}\n\n\n\t\n//-----------------------------------------------------------------------------\n//\n// This class represents a group',
     )
     return 0
 
