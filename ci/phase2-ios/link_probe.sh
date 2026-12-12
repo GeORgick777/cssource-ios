@@ -57,12 +57,12 @@ cp "$GITHUB_WORKSPACE/ci/phase2-ios/engine_core_link_probe.cpp" "$probe_source"
 } 2>&1 | tee "$LOG_DIR/compile.txt"
 
 {
-  echo "link command: xcrun --sdk iphoneos clang++ ${COMMON_FLAGS[*]} $probe_object $BUILD_ROOT/ios-tier1/libsource-tier1-ios-arm64.a $BUILD_ROOT/ios-tier0/libsource-tier0-ios-arm64.a $BUILD_ROOT/ios-vstdlib/libsource-vstdlib-ios-arm64.a -lc++ -lpthread -o $probe_binary"
+  echo "link command: xcrun --sdk iphoneos clang++ ${COMMON_FLAGS[*]} $probe_object -force_load $BUILD_ROOT/ios-tier1/libsource-tier1-ios-arm64.a -force_load $BUILD_ROOT/ios-tier0/libsource-tier0-ios-arm64.a -force_load $BUILD_ROOT/ios-vstdlib/libsource-vstdlib-ios-arm64.a -lc++ -lpthread -liconv -o $probe_binary"
   xcrun --sdk iphoneos clang++ "${COMMON_FLAGS[@]}" "$probe_object" \
     -Wl,-force_load,"$BUILD_ROOT/ios-tier1/libsource-tier1-ios-arm64.a" \
     -Wl,-force_load,"$BUILD_ROOT/ios-tier0/libsource-tier0-ios-arm64.a" \
     -Wl,-force_load,"$BUILD_ROOT/ios-vstdlib/libsource-vstdlib-ios-arm64.a" \
-    -lc++ -lpthread -o "$probe_binary"
+    -lc++ -lpthread -liconv -o "$probe_binary"
 } 2>&1 | tee "$LOG_DIR/link.txt"
 
 file "$probe_binary" 2>&1 | tee "$LOG_DIR/file.txt"
