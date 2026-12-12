@@ -2,6 +2,8 @@
 
 #import "EngineHost.h"
 
+#import <dispatch/dispatch.h>
+
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
@@ -33,6 +35,12 @@
         NSLog(@"SOURCE_BOOTSTRAP_FAILED: %s", CSSEngineHostLastError());
     } else {
         NSLog(@"SOURCE_BOOTSTRAP_HOST_RETURNED_OK");
+        if ([[NSProcessInfo processInfo].arguments containsObject:@"--cssource-bootstrap-smoke-test"]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                CSSEngineHostStop();
+                NSLog(@"SOURCE_SHUTDOWN_HOST_RETURNED");
+            });
+        }
     }
 }
 
