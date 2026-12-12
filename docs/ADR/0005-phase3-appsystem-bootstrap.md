@@ -17,12 +17,15 @@ executable modules из импортированного GameData.
 - Phase 2 уже доказала требуемый Tier0/Tier1/vstdlib archive boundary;
 - renderer, audio и gameplay имеют самостоятельные platform dependencies и не
   должны скрываться внутри первого filesystem bootstrap.
-- диагностические `Msg()` calls добавляются отдельным детерминированным
-  patcher’ом, чтобы CI сохранял фактические lifecycle stage transitions.
+- диагностические `Msg()` и Apple `os_log` markers добавляются отдельным
+  детерминированным patcher’ом, чтобы CI сохранял фактические lifecycle stage
+  transitions в Simulator unified log.
 
 ## Последствия
 
 - Compile/archive/link и app build проверяются отдельными CI gates;
+- выбранный bootstrap boundary и controlled Simulator lifecycle подтверждены run
+  `48989373764`; physical-device runtime остаётся отдельным gate;
 - `GameData` остаётся внешним пользовательским содержимым;
 - полноценный `CEngineAPI` и gameplay runtime остаются последующими gates;
 - failure stage и last error должны быть видны host diagnostics.

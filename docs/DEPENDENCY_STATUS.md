@@ -1,4 +1,4 @@
-# Phase 1 dependency status
+# Dependency status across verified Phase 1–3 boundaries
 
 Status terms: **VERIFIED** means observed in source or a completed build log;
 **UNKNOWN** means not yet proven by this Phase 1 run; **BLOCKED** means an
@@ -14,10 +14,10 @@ external prerequisite prevents the step.
 | Engine Core link probe | Real Tier1 + Tier0 + vstdlib archives | **VERIFIED** arm64 executable link | Phase 2 run `48978700981` |
 | SDL2 | Upstream iOS dependency scripts/framework path | Requires separate dependency build | **NOT STARTED** |
 | ANGLE/EGL/GLES | Upstream `scripts/ios/fetch-angle.sh`, `package-ipa.sh` | Framework supply chain and link require verification | **NOT STARTED** |
-| UIKit lifecycle | Upstream SDL/launcher iOS code | No application target in this increment | **NOT STARTED** |
+| UIKit lifecycle | `ios/CSSourceIOS` UIKit host | Bootstrap lifecycle launched twice in iOS Simulator | **VERIFIED** run `48989373764` |
 | Touch input | SDL iOS path and Source input integration | No runtime event test | **NOT STARTED** |
 | Audio | SDL/CoreAudio plus Source sound system | No linked audio target | **NOT STARTED** |
-| Filesystem/GameData | Source filesystem and sandbox boundary design | No runtime filesystem test | **NOT STARTED** |
+| Filesystem/GameData | Source `IFileSystem` bootstrap and sandbox host path | AppSystem setup/search path lifecycle ran in Simulator; no actual CS:S content loaded | **VERIFIED boundary** run `48989373764` |
 | CStrike client/server/shared | Upstream tree inventory | Not compiled in this increment | **NOT STARTED** |
 | Apple signing/device launch | Apple Developer identity and iPhone 14 Pro | Not available in current session | **BLOCKED** |
 
@@ -65,16 +65,16 @@ translation units, три ARM64 archives и `Mach-O arm64` Engine Core link prob
 
 | Component | Status | Evidence / next gate |
 |---|---|---|
-| `appframework/AppSystemGroup.cpp` | **BUILDABLE** | Remote CI evidence required: `ci/phase3-ios/build_engine_core.sh` |
-| `appframework/posixapp.cpp` | **BUILDABLE** | Remote CI evidence required: POSIX AppMain boundary |
-| `public/filesystem_init.cpp` | **BUILDABLE** | Remote CI evidence required: `FileSystem_SetBasePaths`, iOS path branches |
-| `filesystem_stdio` selected units | **BUILDABLE** | Remote CI evidence required: upstream `filesystem/wscript` subset |
-| `vpklib` selected units | **BUILDABLE** | Remote CI evidence required: packed-store dependency |
-| `tier2/defaultfilesystem.cpp` | **BUILDABLE** | Remote CI evidence required: archived for next subsystem edge |
-| `tier2/tier2.cpp` | **BUILDABLE** | Remote CI evidence required: material/input/network dependencies remain |
-| Static AppSystem bootstrap probe | **BUILDABLE** | Remote CI evidence required: `ci/phase3-ios/link_bootstrap.sh` |
-| UIKit host application | **BUILDABLE** | Remote CI evidence required: `ios/CSSourceIOS.xcodeproj`; unsigned target |
-| Simulator runtime | **NOT STARTED** | requires simulator install/log evidence |
+| `appframework/AppSystemGroup.cpp` | **VERIFIED** | Compile/archive/link and real lifecycle: run `48989373764` |
+| `appframework/posixapp.cpp` | **VERIFIED** | Compile/archive/link: run `48989373764` |
+| `public/filesystem_init.cpp` | **VERIFIED** | Compile/archive/link and bootstrap path: run `48989373764` |
+| `filesystem_stdio` selected units | **VERIFIED** | upstream selected subset compiled/archived/linked: run `48989373764` |
+| `vpklib` selected units | **VERIFIED** | packed-store subset compiled/archived/linked: run `48989373764` |
+| `tier2/defaultfilesystem.cpp` | **VERIFIED** | archived and validated: run `48989373764` |
+| `tier2/tier2.cpp` | **VERIFIED** | archived and validated; not force-loaded in probe: run `48989373764` |
+| Static AppSystem bootstrap probe | **VERIFIED** | ARM64 Mach-O link and runtime lifecycle: run `48989373764` |
+| UIKit host application | **VERIFIED** | unsigned iPhoneOS and Simulator app builds: run `48989373764` |
+| Simulator runtime | **VERIFIED** | install, launch, clean shutdown and relaunch: run `48989373764` |
 | Physical device runtime | **BLOCKED** | signing, provisioning and device unavailable |
 | renderer / audio / input | **NEEDS_IOS_ADAPTATION** | separate subsystem integration gates |
 | full `engine/` | **BUILDABLE** | first compile output defines next source set |

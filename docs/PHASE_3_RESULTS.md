@@ -1,7 +1,7 @@
 # Phase 3: Engine Core bootstrap boundary
 
 Дата начала: **2026-12-12**  
-Текущий статус: **IMPLEMENTED / REMOTE CI REQUIRED**
+Текущий статус: **VERIFIED (selected bootstrap boundary and Simulator smoke test)**
 
 ## Цель
 
@@ -25,10 +25,10 @@ UIKit host -> Objective-C++ EngineHost -> CAppSystemGroup::Startup()
 
 | Component | Реальные units | Статус до remote build |
 |---|---:|---|
-| `appframework` | 3 | **BUILDABLE / REMOTE CI REQUIRED** |
-| `filesystem_stdio` | 10 | **BUILDABLE / REMOTE CI REQUIRED** |
-| `vpklib` | 2 | **BUILDABLE / REMOTE CI REQUIRED** |
-| `tier2` | 2 | **BUILDABLE / REMOTE CI REQUIRED** |
+| `appframework` | 3 | **VERIFIED** — run `48989373764` |
+| `filesystem_stdio` | 10 | **VERIFIED** — run `48989373764` |
+| `vpklib` | 2 | **VERIFIED** — run `48989373764` |
+| `tier2` | 2 | **VERIFIED** — run `48989373764` |
 | Phase 2 `tier1` | 48 | **VERIFIED** по Phase 2 evidence |
 | Phase 2 `tier0` | 14 | **VERIFIED** по Phase 2 evidence |
 | Phase 2 `vstdlib` | 3 | **VERIFIED** по Phase 2 evidence |
@@ -53,7 +53,7 @@ UIKit host -> Objective-C++ EngineHost -> CAppSystemGroup::Startup()
 ошибку через `CSSEngineHostLastError()`.
 
 `ci/phase3-ios/apply_phase3_patches.py` добавляет только диагностические
-`Msg()` calls в штатные `CAppSystemGroup` stage transitions. Поэтому remote log
+`Msg()`/`os_log` calls в штатные `CAppSystemGroup` stage transitions. Поэтому remote log
 может отдельно подтвердить `CREATION`, `CONNECTION`,
 `PREINITIALIZATION`, `INITIALIZATION` и `SHUTDOWN`; source behavior и порядок
 вызовов остаются upstream.
@@ -69,8 +69,10 @@ UIKit host -> Objective-C++ EngineHost -> CAppSystemGroup::Startup()
 
 Lifecycle host создаёт `Application Support/GameData/CounterStrikeSource`,
 запускает bootstrap при `applicationDidBecomeActive:` и выполняет controlled
-shutdown при `applicationWillResignActive:`. Это host lifecycle implementation,
-а не доказательство simulator/device execution.
+shutdown при `applicationWillResignActive:`. Для повторяемого CI smoke test
+аргумент `--cssource-bootstrap-smoke-test` вызывает тот же `CSSEngineHostStop()`
+после успешного bootstrap; Simulator gate устанавливает, запускает, штатно
+останавливает и повторно запускает приложение.
 
 ## CI evidence gates
 
@@ -82,13 +84,35 @@ shutdown при `applicationWillResignActive:`. Это host lifecycle implementa
 3. `LINK VERIFIED` — `engine-core-bootstrap-probe` линкуется с Phase 2 и Phase 3
    archives и проверяется через `file`, `otool`, `nm -u`, SHA-256;
 4. `APP BUILD VERIFIED` — `xcodebuild` создаёт unsigned arm64 iOS `.app`;
-5. `SIMULATOR RUNTIME VERIFIED` — **NOT STARTED**;
+5. `SIMULATOR RUNTIME VERIFIED` — **VERIFIED**, run `48989373764`;
 6. `PHYSICAL DEVICE VERIFIED` — **BLOCKED**, поскольку signing/provisioning и
    подключённый iPhone не доступны в текущей среде.
 
-Remote run ID, artifact ID, archive hashes и bootstrap link hashes будут
-добавлены после первого завершившегося workflow. До этого документ не
-объявляет Phase 3 build или runtime успешными.
+### Зафиксированное remote evidence
+
+- Workflow run: [48989373764](https://github.com/GeORgick777/cssource-ios/actions/runs/48989373764),
+  conclusion **success**, source SHA `e7588ba371f3c5e6ead893d5927c0b710179774438effb3ce3bc20e000492f9c`.
+- Artifact ID `16622554600`, имя
+  `ios-phase3-bootstrap-e7588ba371f3c5e6ead893d5927c0b710179774438effb3ce3bc20e000492f9c`.
+- macOS ARM64 runner: macOS 15.8.3, Xcode 16.4, iPhoneOS SDK 18.5.
+- Compile summary: 17/17 Phase 3 translation units VERIFIED; реальные Phase 2/3
+  archives созданы и прошли object architecture verification.
+- Static bootstrap probe SHA-256:
+  `6d2b9c68a75f5ee45e8ef44ee8d954a2a4e920c85acc7d864f84c5262021ec5d`.
+- Unsigned iPhoneOS app executable SHA-256:
+  `17de8df0b464fc105ad8708ac4327d7fc8d3a8fe46b0628c8b9c12d76e89dd25`.
+- Unsigned Simulator app executable SHA-256:
+  `44a987942bd7be66f2fa69fb72e9cd7d86da3008b1037e5f50d669fc9c3bffb9`.
+- Simulator: iPhone 16e, iOS 26.2 (`com.apple.CoreSimulator.SimRuntime.iOS-26-2`).
+  Install/launch/two smoke-test sessions/clean Source shutdown succeeded.
+- Unified logs contain all required markers in lifecycle order on each session:
+  `IOS_HOST_STARTED`, `ENGINE_HOST_CREATED`, `SOURCE_BOOTSTRAP_BEGIN`,
+  `SOURCE_APPSYSTEM_CREATE_OK`, `SOURCE_SYSTEMS_CONNECTED`, `SOURCE_PREINIT_OK`,
+  `SOURCE_INITSYSTEMS_OK`, `SOURCE_BOOTSTRAP_COMPLETE`,
+  `SOURCE_SHUTDOWN_COMPLETE`.
+- Это подтверждает только выбранную статически связанную AppSystem/filesystem
+  boundary и UIKit Simulator lifecycle; полный `engine/`, renderer, game modules,
+  карта и gameplay остаются вне результата.
 
 ## Известные ограничения
 
@@ -97,5 +121,5 @@ Remote run ID, artifact ID, archive hashes и bootstrap link hashes будут
 - `engine/` пока не компилируется целиком: upstream manifest требует
   materialsystem, inputsystem, studiorender, vphysics, sound и другие компоненты.
 - GameData не включается в Git, IPA или CI artifact как игровой контент.
-- UIKit app target пока unsigned; simulator launch и physical-device launch не
-  заявляются.
+- UIKit app target пока unsigned. Simulator runtime проверен; запуск на
+  физическом iPhone не заявляется.
