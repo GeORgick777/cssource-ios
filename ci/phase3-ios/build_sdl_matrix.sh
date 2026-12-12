@@ -63,7 +63,7 @@ build_target() {
   archive="$(find "$build_dir" -name libSDL2.a -type f -print -quit)"
   test -n "$archive"
   cp "$archive" "$OUTPUT_DIR/archives/libSDL2-$sdk-arm64.a"
-  xcrun lipo -verify_arch arm64 "$OUTPUT_DIR/archives/libSDL2-$sdk-arm64.a"
+  xcrun lipo "$OUTPUT_DIR/archives/libSDL2-$sdk-arm64.a" -verify_arch arm64
   xcrun nm -gU "$OUTPUT_DIR/archives/libSDL2-$sdk-arm64.a" \
     > "$OUTPUT_DIR/logs/sdl-$sdk-exported-symbols.txt"
   shasum -a 256 "$OUTPUT_DIR/archives/libSDL2-$sdk-arm64.a" \
