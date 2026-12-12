@@ -1,0 +1,46 @@
+#import "AppDelegate.h"
+
+#import "EngineHost.h"
+
+@implementation AppDelegate
+
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
+{
+    (void)application;
+    (void)launchOptions;
+    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    UIViewController *viewController = [[UIViewController alloc] init];
+    viewController.view.backgroundColor = UIColor.blackColor;
+    self.window.rootViewController = viewController;
+    [self.window makeKeyAndVisible];
+    NSLog(@"IOS_HOST_STARTED");
+    return YES;
+}
+
+- (void)applicationDidBecomeActive:(UIApplication *)application
+{
+    (void)application;
+    NSString *gameDataPath = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,
+                                                                   NSUserDomainMask,
+                                                                   YES) firstObject];
+    gameDataPath = [gameDataPath stringByAppendingPathComponent:@"GameData/CounterStrikeSource"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:gameDataPath
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:nil];
+
+    if (!CSSEngineHostStart(gameDataPath.fileSystemRepresentation)) {
+        NSLog(@"SOURCE_BOOTSTRAP_FAILED: %s", CSSEngineHostLastError());
+    } else {
+        NSLog(@"SOURCE_BOOTSTRAP_HOST_RETURNED_OK");
+    }
+}
+
+- (void)applicationWillResignActive:(UIApplication *)application
+{
+    (void)application;
+    CSSEngineHostStop();
+    NSLog(@"SOURCE_SHUTDOWN_HOST_RETURNED");
+}
+
+@end
