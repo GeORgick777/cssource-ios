@@ -8,18 +8,22 @@ if [[ $# -ne 1 ]]; then
 fi
 
 UPSTREAM_DIR="$1"
-BUILD_DIR="${GITHUB_WORKSPACE}/build/ios-tier1"
+IOS_SDK="${IOS_SDK:-iphoneos}"
+IOS_TARGET="${IOS_TARGET:-arm64-apple-ios}"
+IOS_ARCHIVE_SUFFIX="${IOS_ARCHIVE_SUFFIX:-ios-arm64}"
+IOS_BUILD_VARIANT="${IOS_BUILD_VARIANT:-}"
+BUILD_DIR="${GITHUB_WORKSPACE}/build/ios-tier1${IOS_BUILD_VARIANT:+-$IOS_BUILD_VARIANT}"
 OBJECT_DIR="${BUILD_DIR}/objects"
 LOG_DIR="${BUILD_DIR}/logs"
 MANIFEST="${BUILD_DIR}/source-manifest.tsv"
 SUMMARY="${BUILD_DIR}/compile-summary.tsv"
 COMPILE_LOG="${LOG_DIR}/compile-all.txt"
 
-SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+SDKROOT="$(xcrun --sdk "$IOS_SDK" --show-sdk-path)"
 mkdir -p "$OBJECT_DIR" "$LOG_DIR"
 
 COMMON_FLAGS=(
-  -target arm64-apple-ios
+  -target "$IOS_TARGET"
   -isysroot "$SDKROOT"
   -miphoneos-version-min=15.0
   -Wall
@@ -88,9 +92,9 @@ while IFS=$'\t' read -r source kind _; do
     echo "source=$source"
     echo "compiler=$compiler"
     echo "object=$object"
-    echo "command=xcrun --sdk iphoneos $compiler ${flags[*]} -c $source -o $object"
+    echo "command=xcrun --sdk $IOS_SDK $compiler ${flags[*]} -c $source -o $object"
     echo
-    xcrun --sdk iphoneos "$compiler" "${flags[@]}" -c "$source" -o "$object"
+    xcrun --sdk "$IOS_SDK" "$compiler" "${flags[@]}" -c "$source" -o "$object"
   } > "$source_log" 2>&1
   status=$?
   cat "$source_log" >> "$COMPILE_LOG"
@@ -119,8 +123,8 @@ while IFS= read -r object; do
   objects+=("$object")
 done < <(find "$OBJECT_DIR" -maxdepth 1 -type f -name '*.o' | sort)
 
-if ! xcrun --sdk iphoneos libtool -static "${objects[@]}" \
-  -o "$BUILD_DIR/libsource-tier1-ios-arm64.a" \
+  if ! xcrun --sdk "$IOS_SDK" libtool -static "${objects[@]}" \
+  -o "$BUILD_DIR/libsource-tier1-${IOS_ARCHIVE_SUFFIX}.a" \
   > "$LOG_DIR/archive.txt" 2>&1; then
   echo "Tier1 archive creation failed" >&2
   exit 1

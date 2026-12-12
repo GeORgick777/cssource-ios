@@ -105,6 +105,13 @@ Tier1 archive -> tier0/platform -> tier2/tier3/vstdlib/mathlib
                -> appframework/filesystem -> Engine Core -> client/game modules
 ```
 
+Phase 3 adds the first real static AppSystem bootstrap boundary. The UIKit host
+calls a narrow Objective-C++ bridge, which owns an upstream `CAppSystemGroup`;
+the group creates the CVar and `IFileSystem` systems, connects and initializes
+them in Source order, then shuts them down in reverse order. This is recorded
+separately from the full `engine/` integration in `docs/PHASE_3_RESULTS.md` and
+ADR `docs/ADR/0005-phase3-appsystem-bootstrap.md`.
+
 Phase 2 verified the first selected edge with real artifacts: 48 Tier1 objects,
 14 POSIX/iOS Tier0 objects and 3 vstdlib objects link into an ARM64 iOS Mach-O
 probe. The probe is intentionally narrower than the full runtime: `engine/`,
