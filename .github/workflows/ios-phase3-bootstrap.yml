@@ -205,7 +205,7 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           simulator_app="build/xcode-derived-simulator/Build/Products/Release-iphonesimulator/CSSourceIOS.app"
           xcrun simctl install "$udid" "$simulator_app"
-          xcrun simctl launch "$udid" org.cssource.ios | tee build/phase3/simulator-runtime/launch-1.txt
+          xcrun simctl launch "$udid" org.cssource.ios --cssource-bootstrap-smoke-test | tee build/phase3/simulator-runtime/launch-1.txt
           sleep 5
           xcrun simctl spawn "$udid" log show --last 2m --style compact \
             --predicate 'process == "CSSourceIOS"' \
@@ -215,7 +215,7 @@ jobs:
           xcrun simctl spawn "$udid" log show --last 2m --style compact \
             --predicate 'process == "CSSourceIOS"' \
             | tee build/phase3/simulator-runtime/logs-shutdown-1.txt
-          xcrun simctl launch "$udid" org.cssource.ios | tee build/phase3/simulator-runtime/launch-2.txt
+          xcrun simctl launch "$udid" org.cssource.ios --cssource-bootstrap-smoke-test | tee build/phase3/simulator-runtime/launch-2.txt
           sleep 5
           xcrun simctl spawn "$udid" log show --last 2m --style compact \
             --predicate 'process == "CSSourceIOS"' \
