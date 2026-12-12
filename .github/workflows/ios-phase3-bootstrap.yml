@@ -189,16 +189,21 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p build/phase3/simulator-runtime
-          runtime="$(xcrun simctl list runtimes | grep -E 'iOS .*available' \
-            | grep -o 'com.apple.CoreSimulator.SimRuntime[^ )]*' | head -n 1)"
-          device_type="$(xcrun simctl list devicetypes | grep -E 'iPhone [^ ]+' \
-            | grep -o 'com.apple.CoreSimulator.SimDeviceType[^ )]*' | head -n 1)"
+          runtime="$(xcrun simctl list runtimes -j | python3 -c \
+            'import json, sys; data=json.load(sys.stdin); values=[item["identifier"] for item in data["runtimes"] if item.get("isAvailable") and item["name"].startswith("iOS ")]; print(sorted(values)[-1] if values else "")')"
+          device_type="$(xcrun simctl list devicetypes -j | python3 -c \
+            'import json, sys; data=json.load(sys.stdin); values=[item["identifier"] for item in data["devicetypes"] if item["name"].startswith("iPhone ")]; print(sorted(values)[-1] if values else "")')"
           test -n "$runtime"
           test -n "$device_type"
           udid="$(xcrun simctl create 'CSSource Phase 3' "$device_type" "$runtime")"
           echo "runtime=$runtime" | tee build/phase3/simulator-runtime/device.txt
           echo "device_type=$device_type" | tee -a build/phase3/simulator-runtime/device.txt
           echo "udid=$udid" | tee -a build/phase3/simulator-runtime/device.txt
+          cleanup_simulator() {
+            xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
+            xcrun simctl delete "$udid" >/dev/null 2>&1 || true
+          }
+          trap cleanup_simulator EXIT
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           simulator_app="build/xcode-derived-simulator/Build/Products/Release-iphonesimulator/CSSourceIOS.app"
@@ -236,6 +241,7 @@ jobs:
           done
           xcrun simctl shutdown "$udid"
           xcrun simctl delete "$udid"
+          trap - EXIT
 
       - name: Evaluate Phase 3 compile, archive, link and app gates
         shell: bash
