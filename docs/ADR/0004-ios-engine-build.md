@@ -36,7 +36,7 @@ packaging, but the full engine has not yet been proven on the project runner.
 - A successful archive proves one real tier component, not the complete engine,
   iOS app, map load or device launch.
 - The workflow has no Apple Developer signing requirement at this stage.
-- Run `48971872975` verified the first gate: real Source input, Apple Clang,
+- Run `48972268983` verified the first gate: real Source input, Apple Clang,
   iOS SDK 18.5, Mach-O arm64 object, static archive and `ios-arm64`
   `XCFramework`.
 

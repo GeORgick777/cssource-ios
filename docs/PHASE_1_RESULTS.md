@@ -71,7 +71,7 @@ be claimed from run `48971655467`.
 
 ## Successful GitHub Actions run
 
-Run: [48971872975](https://github.com/GeORgick777/cssource-ios/actions/runs/48971872975)
+Run: [48972268983](https://github.com/GeORgick777/cssource-ios/actions/runs/48972268983)
 
 | Check | VERIFIED result |
 |---|---|
@@ -86,8 +86,9 @@ Run: [48971872975](https://github.com/GeORgick777/cssource-ios/actions/runs/4897
 | XCFramework | `SourceTier1Checksum.xcframework`, platform `ios`, architecture `arm64` |
 | Undefined symbols | `nundefsym 0`; `nm -u` produced no symbols |
 | Exported symbols | Four external text symbols corresponding to `CRC32_Init`, `CRC32_Final`, `CRC32_GetTableEntry`, and `CRC32_ProcessBuffer` |
-| SHA-256 | `f44658576d31880a7e7107ecf2ecd0cd332fc7ffc5f918b0ddbcc08d9720af18` |
-| Artifact | `ios-arm64-proof-a0f8223fd6ab5913785e79e22f7d489bef00a3781387c0b2d80d7a8b811cdfc9` |
+| Workflow commit | `48d7735c3f5df30bce02d1993a4724ccec0a1b8545d2e943bb670e7174f0b738` |
+| SHA-256 | `81f669e9d58c0c9d3c58c16bca6b87ad4706c69604c65ed050f975b539d0a452` |
+| Artifact | `ios-arm64-proof-48d7735c3f5df30bce02d1993a4724ccec0a1b8545d2e943bb670e7174f0b738` |
 
 The successful run emitted 12 existing-header `-Wunused-parameter` warnings
 from `public/tier0/memalloc.h`. They did not prevent the build because this
