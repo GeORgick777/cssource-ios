@@ -38,6 +38,6 @@ external prerequisite prevents the step.
 |---|---|---|
 | `g_pMemAlloc` in `public/tier1/utlmemory.h:337` | **VERIFIED** root cause | Define `REMEMBER_ALLOC_SIZE_FOR_VALGRIND=1` for iOS compile configuration |
 | C++17 `register` in `checksum_md5.cpp` | **VERIFIED** root cause | Apply `-Wno-register` only to this legacy unit |
-| `fileio.cpp` `CDirWatcher` declaration mismatch | **BLOCKED** | Inspect after common memory error is removed; prepare guarded iOS declaration/implementation adaptation if still present |
+| `fileio.cpp` `CDirWatcher` declaration mismatch | **VERIFIED** root cause; patch prepared | Apply `ci/tier1-ios/apply_ios_patches.py`, rerun full Tier1 workflow |
 
 GameData remains external user data and is not fetched, bundled or committed.

@@ -63,6 +63,9 @@ jobs:
           git -C "$UPSTREAM_DIR" fetch --depth 1 origin "$UPSTREAM_SHA"
           git -C "$UPSTREAM_DIR" checkout --detach "$UPSTREAM_SHA"
           test "$(git -C "$UPSTREAM_DIR" rev-parse HEAD)" = "$UPSTREAM_SHA"
+          python3 ci/tier1-ios/apply_ios_patches.py "$UPSTREAM_DIR"
+          test -s "$UPSTREAM_DIR/public/tier1/fileio.h"
+          test -s "$UPSTREAM_DIR/tier1/fileio.cpp"
           test -s "$UPSTREAM_DIR/tier1/checksum_crc.cpp"
           test -s "$UPSTREAM_DIR/public/tier1/checksum_crc.h"
           test -s "$UPSTREAM_DIR/public/tier0/basetypes.h"
@@ -70,6 +73,7 @@ jobs:
           {
             echo "upstream_url=$UPSTREAM_URL"
             echo "upstream_sha=$UPSTREAM_SHA"
+            echo "ios_patch=ci/tier1-ios/apply_ios_patches.py"
           } | tee build/ios-tier1/upstream-manifest.txt
 
       - name: Package and verify Tier1 ARM64 artifact

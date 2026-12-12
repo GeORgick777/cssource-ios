@@ -1,7 +1,7 @@
 # Phase 1.2: полноценная компиляция Tier1 для iOS ARM64
 
 Дата начала: **2026-12-12**
-Статус: **IN PROGRESS — первый полный run завершён, устранение общей compile-причины продолжается**
+Статус: **IN PROGRESS — 47/48 units VERIFIED, fileio iOS guard fix ожидает remote run**
 
 ## Цель и границы
 
@@ -223,3 +223,23 @@ Run: [48974210162](https://github.com/GeORgick777/cssource-ios/actions/runs/4897
 
 Следующий run проверяет первые две минимальные build-configuration fixes;
 `fileio.cpp` остаётся отдельной source-level iOS adaptation gate.
+
+## Второй полный remote run
+
+Run: [48974543843](https://github.com/GeORgick777/cssource-ios/actions/runs/48974543843)
+
+После добавления `REMEMBER_ALLOC_SIZE_FOR_VALGRIND=1` и unit-specific
+`-Wno-register` результат улучшился до **47/48 VERIFIED**, **1 BLOCKED**.
+Archive содержит 47 реальных objects. Единственный оставшийся compiler error:
+
+```text
+tier1/fileio.cpp:448:19: error: out-of-line definition of
+'AddFileToChangeList' does not match any declaration in 'CDirWatcher'
+```
+
+Причина подтверждена в upstream headers: declaration находится под `OSX`,
+`LINUX` или `WIN32`, а definition не имеет guard. Patch
+`ci/tier1-ios/apply_ios_patches.py` добавляет `IOS` к declaration и
+ограничивает definition теми же platform families. Patch применяется к
+зафиксированному upstream checkout в workflow; upstream repository не
+подменяется и не копируется в project tree.
