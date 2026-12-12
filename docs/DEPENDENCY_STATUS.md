@@ -6,9 +6,9 @@ external prerequisite prevents the step.
 
 | Component | Source/configuration | iOS ARM64 status | Current Phase 1 result |
 |---|---|---|---|
-| Apple Clang/Xcode/iPhoneOS SDK | GitHub `macos-14` runner and `xcrun` | **UNKNOWN** until workflow run | Pending run |
-| Source `tier1/checksum_crc.cpp` | `tier1/checksum_crc.cpp` in pinned primary SHA | `arm64-apple-ios` compile configured | Pending run |
-| Source tier1 headers | `public/tier1`, `public/tier0` | Included by direct compile command | Pending run |
+| Apple Clang/Xcode/iPhoneOS SDK | GitHub `macos-15` runner and `xcrun` | **VERIFIED**: Xcode 16.4, iOS SDK 18.5 | Run `48971872975` succeeded |
+| Source `tier1/checksum_crc.cpp` | `tier1/checksum_crc.cpp` in pinned primary SHA | **VERIFIED** `arm64-apple-ios` compile | Run `48971872975` succeeded |
+| Source tier1 headers | `public/tier1`, `public/tier0` | **VERIFIED** included by direct compile command | Run `48971872975` succeeded |
 | Source tier0 library | Upstream `tier0/wscript` | Not linked in this increment | **NOT STARTED** |
 | SDL2 | Upstream iOS dependency scripts/framework path | Requires separate dependency build | **NOT STARTED** |
 | ANGLE/EGL/GLES | Upstream `scripts/ios/fetch-angle.sh`, `package-ipa.sh` | Framework supply chain and link require verification | **NOT STARTED** |

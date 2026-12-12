@@ -8,10 +8,15 @@ The supported Phase 1 entry point is:
 .github/workflows/ios-arm64-build.yml
 ```
 
-It runs on `macos-14`, captures Xcode and iPhoneOS SDK information, fetches the
+It runs on `macos-15`, captures Xcode and iPhoneOS SDK information, fetches the
 pinned primary Source Engine repository, compiles `tier1/checksum_crc.cpp` for
 `arm64-apple-ios`, creates a static archive and uploads logs plus verification
 artifacts.
+
+The project repository uses SHA-256 object format. Hosted `actions/checkout`
+could not fetch that commit in run `48971655467`, so the workflow downloads the
+authenticated GitHub source archive using `GITHUB_SHA`. This preserves the exact
+project tree while avoiding Git object-format negotiation.
 
 Run it from GitHub CLI after pushing the commit:
 
@@ -36,6 +41,7 @@ xcrun otool -arch arm64 -hv checksum_crc.o
 xcrun otool -arch arm64 -l checksum_crc.o
 xcrun lipo -info libsource-tier1-checksum.a
 xcrun nm -arch arm64 -g libsource-tier1-checksum.a
+xcrun nm -arch arm64 -u libsource-tier1-checksum.a
 shasum -a 256 libsource-tier1-checksum.a
 ```
 

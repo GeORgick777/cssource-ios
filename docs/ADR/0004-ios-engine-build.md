@@ -1,6 +1,6 @@
 # ADR 0004: Incremental real Source Engine compilation for iOS ARM64
 
-- **Status:** Accepted for Phase 1 implementation
+- **Status:** Accepted and VERIFIED for the first real Source component gate
 - **Date:** 2026-12-12
 - **Decision owners:** CS:S iOS project
 
@@ -36,6 +36,9 @@ packaging, but the full engine has not yet been proven on the project runner.
 - A successful archive proves one real tier component, not the complete engine,
   iOS app, map load or device launch.
 - The workflow has no Apple Developer signing requirement at this stage.
+- Run `48971872975` verified the first gate: real Source input, Apple Clang,
+  iOS SDK 18.5, Mach-O arm64 object, static archive and `ios-arm64`
+  `XCFramework`.
 
 ## Exit criteria for the next gate
 

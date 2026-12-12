@@ -1,7 +1,7 @@
 # Phase 1 results: real Source Engine iOS ARM64 compilation
 
 Date: **2026-12-12**
-Status: **IN PROGRESS — runner reached; source compile pending after checkout fix**
+Status: **VERIFIED — real Source tier component compiled for iOS ARM64**
 
 ## Scope
 
@@ -23,7 +23,7 @@ or CS:S gameplay.
 | Public header | `public/tier1/checksum_crc.h` |
 | Required Source headers | `public/tier0/basetypes.h`, `public/tier0/commonmacros.h`, `public/tier0/memdbgon.h`, `public/tier0/memalloc.h` |
 | Target | `arm64-apple-ios`, generic iOS device, minimum iOS 15.0 |
-| Runner | `macos-14` |
+| Runner | `macos-15` |
 | Workflow | `.github/workflows/ios-arm64-build.yml` |
 
 ## Executed commands
@@ -52,7 +52,7 @@ xcrun --sdk iphoneos clang++ \
 ```
 
 The object is archived as `libsource-tier1-checksum.a` and wrapped into
-`EngineProof.xcframework`. The artifact is a Source Engine tier-library
+`SourceTier1Checksum.xcframework`. The artifact is a Source Engine tier-library
 component, not a complete engine binary or an iOS application.
 
 ## First GitHub Actions attempt
@@ -69,17 +69,30 @@ SHA-256 object-format commit. The workflow now downloads the authenticated
 GitHub source archive instead of negotiating a Git fetch. No compiler result can
 be claimed from run `48971655467`.
 
-## Results
+## Successful GitHub Actions run
 
-The actual result must be filled from the GitHub Actions run and artifact after
-the workflow executes. Until then, all fields below remain **UNKNOWN**:
+Run: [48971872975](https://github.com/GeORgick777/cssource-ios/actions/runs/48971872975)
 
-- workflow run URL and run ID;
-- Xcode version and iPhoneOS SDK version;
-- compiler result and first error, if any;
-- artifact name and download URL;
-- `file`, `otool`, `lipo`, `nm` output;
-- SHA-256 of `libsource-tier1-checksum.a`.
+| Check | VERIFIED result |
+|---|---|
+| Runner | macOS ARM64 hosted runner, `macos-15` |
+| macOS | 15.8.3, build `24H241` |
+| Xcode | 16.4, build `16F6` |
+| iPhoneOS SDK | iOS 18.5, path `/Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.5.sdk` |
+| Target | `arm64-apple-ios`, minimum iOS 15.0 |
+| Source input | `tier1/checksum_crc.cpp` at `efda7d36c57215bcb0f1e676341e77c448b91a90` |
+| Object | Mach-O 64-bit object, `ARM64`, `OBJECT`, iOS platform, minimum OS 15.0, SDK 18.5 |
+| Static archive | `libsource-tier1-checksum.a`, non-fat `arm64` |
+| XCFramework | `SourceTier1Checksum.xcframework`, platform `ios`, architecture `arm64` |
+| Undefined symbols | `nundefsym 0`; `nm -u` produced no symbols |
+| Exported symbols | Four external text symbols corresponding to `CRC32_Init`, `CRC32_Final`, `CRC32_GetTableEntry`, and `CRC32_ProcessBuffer` |
+| SHA-256 | `f44658576d31880a7e7107ecf2ecd0cd332fc7ffc5f918b0ddbcc08d9720af18` |
+| Artifact | `ios-arm64-proof-a0f8223fd6ab5913785e79e22f7d489bef00a3781387c0b2d80d7a8b811cdfc9` |
+
+The successful run emitted 12 existing-header `-Wunused-parameter` warnings
+from `public/tier0/memalloc.h`. They did not prevent the build because this
+diagnostic increment uses `-Wall -Wextra` without `-Werror`; no Source-file patch
+was needed.
 
 ## Current limitations
 
