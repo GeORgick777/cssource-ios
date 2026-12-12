@@ -19,4 +19,17 @@ external prerequisite prevents the step.
 | CStrike client/server/shared | Upstream tree inventory | Not compiled in this increment | **NOT STARTED** |
 | Apple signing/device launch | Apple Developer identity and iPhone 14 Pro | Not available in current session | **BLOCKED** |
 
+## Phase 1.2 Tier1 status before remote build
+
+| Area | Status | Evidence/next check |
+|---|---|---|
+| Full `tier1` inventory | **VERIFIED** | 47 `.cpp`, 3 local headers, 86 public headers at pinned upstream commit |
+| Upstream extra C unit | **VERIFIED** | `utils/lzma/C/LzmaDec.c` listed by `tier1/wscript` |
+| Automated unit discovery | **LIKELY** | `ci/tier1-ios/build_tier1.sh` uses the fetched tree, not a hand-maintained source subset; remote run pending |
+| Individual Tier1 compile results | **UNKNOWN** | Pending workflow run; one log and status per unit |
+| Common Tier1 archive | **UNKNOWN** | Pending `libtool -static` after successful objects |
+| `pathmatch.cpp` | **UNKNOWN** | Not in upstream non-Windows wscript; explicitly measured by Phase 1.2 inventory |
+| Win32-conditional units | **UNKNOWN** | `KeyValues.cpp`, `interface.cpp`, `NetAdr.cpp`, `memstack.cpp`, `uniqueid.cpp`; compiler diagnostics required |
+| Engine Core handoff | **LIKELY** | `engine/wscript` identifies tier0/tier1/tier2/tier3/vstdlib/mathlib and external libraries |
+
 GameData remains external user data and is not fetched, bundled or committed.

@@ -26,6 +26,7 @@ REQUIRED_FILES = (
     "docs/ADR/0003-final-engine-selection.md",
     "docs/ADR/0004-ios-engine-build.md",
     "docs/PHASE_1_RESULTS.md",
+    "docs/PHASE_1_2_RESULTS.md",
     "docs/IOS_BUILD.md",
     "docs/DEPENDENCY_STATUS.md",
 )

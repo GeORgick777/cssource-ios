@@ -9,9 +9,9 @@ The supported Phase 1 entry point is:
 ```
 
 It runs on `macos-15`, captures Xcode and iPhoneOS SDK information, fetches the
-pinned primary Source Engine repository, compiles `tier1/checksum_crc.cpp` for
-`arm64-apple-ios`, creates a static archive and uploads logs plus verification
-artifacts.
+pinned primary Source Engine repository, compiles the complete discovered Tier1
+source set for `arm64-apple-ios`, creates a static archive and uploads logs plus
+verification artifacts.
 
 The project repository uses SHA-256 object format. Hosted `actions/checkout`
 could not fetch that commit in run `48971655467`, so the workflow downloads the
@@ -31,6 +31,36 @@ The workflow must be considered successful only when the run conclusion is
 `success` and the artifact contains the compiler, archive and verification
 logs. A local documentation check cannot substitute for that result.
 
+## Phase 1.2 Tier1 build
+
+The scalable driver is `ci/tier1-ios/build_tier1.sh`. It discovers every
+`tier1/*.cpp` from the fetched upstream tree, adds upstream
+`utils/lzma/C/LzmaDec.c`, compiles each file independently with Apple Clang and
+archives only successful objects. It does not create stubs or suppress failed
+units.
+
+The central C++ command shape is:
+
+```bash
+xcrun --sdk iphoneos clang++ \
+  -target arm64-apple-ios \
+  -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
+  -miphoneos-version-min=15.0 -std=c++17 -Wall -Wextra \
+  -DAPPLE=1 -D_APPLE=1 -DIOS=1 -D_IOS=1 \
+  -DPOSIX=1 -D_POSIX=1 -DPLATFORM_POSIX=1 -DGNUC \
+  -DNO_HOOK_MALLOC -DNO_MEMOVERRIDE_NEW_DELETE -DNO_MALLOC_OVERRIDE \
+  -DTIER1_STATIC_LIB=1 -DNDEBUG \
+  -I<upstream>/public -I<upstream>/public/tier0 \
+  -I<upstream>/public/tier1 -I<upstream>/common \
+  -I<upstream>/tier1 -I<upstream>/tier0 \
+  -I<upstream>/external/vpc/public -I<upstream>/utils/lzma/C \
+  -c <upstream>/tier1/<source>.cpp -o build/ios-tier1/objects/<source>.o
+```
+
+The C `LzmaDec.c` unit uses the same target/include paths with `clang -std=c11`.
+The resulting archive is `libsource-tier1-ios-arm64.a`; the corresponding
+`XCFramework` is `SourceTier1IOSArm64.xcframework`.
+
 ## Artifact checks
 
 The workflow runs:
@@ -44,6 +74,10 @@ xcrun nm -arch arm64 -g libsource-tier1-checksum.a
 xcrun nm -arch arm64 -u libsource-tier1-checksum.a
 shasum -a 256 libsource-tier1-checksum.a
 ```
+
+For Phase 1.2 the same checks are applied to every successfully compiled object
+and to `libsource-tier1-ios-arm64.a`; `ar -t` records archive membership and
+`nm -u` records unresolved symbols at archive scope.
 
 An object file is not an executable, an application, or a complete Source
 Engine. A static archive is not an installable iOS product. These distinctions

@@ -1,4 +1,4 @@
-name: iOS ARM64 proof
+name: iOS ARM64 Tier1 build
 
 on:
   workflow_dispatch:
@@ -6,14 +6,15 @@ on:
     paths:
       - ".github/workflows/ios-arm64-build.yml"
       - "ci/ios-arm64-proof/**"
+      - "ci/tier1-ios/**"
 
 permissions:
   contents: read
 
 jobs:
-  ios-arm64-proof:
+  ios-tier1:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - name: Checkout source archive
@@ -35,7 +36,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          mkdir -p build/ios-arm64-proof/logs
+          mkdir -p build/ios-tier1/logs
           {
             echo "runner=${RUNNER_OS} ${RUNNER_ARCH}"
             echo "commit=${GITHUB_SHA}"
@@ -47,9 +48,9 @@ jobs:
             xcrun --find clang++
             xcrun --find libtool
             xcrun --find lipo
-          } 2>&1 | tee build/ios-arm64-proof/logs/toolchain.txt
+          } 2>&1 | tee build/ios-tier1/logs/toolchain.txt
 
-      - name: Compile generic device ARM64 static proof
+      - name: Compile real Tier1 sources for generic device ARM64
         shell: bash
         run: |
           set -euxo pipefail
@@ -65,60 +66,52 @@ jobs:
           test -s "$UPSTREAM_DIR/tier1/checksum_crc.cpp"
           test -s "$UPSTREAM_DIR/public/tier1/checksum_crc.h"
           test -s "$UPSTREAM_DIR/public/tier0/basetypes.h"
-          mkdir -p build/ios-arm64-proof/objects
-          xcrun --sdk iphoneos clang++ \
-            -target arm64-apple-ios \
-            -isysroot "$SDKROOT" \
-            -miphoneos-version-min=15.0 \
-            -std=c++17 -Wall -Wextra \
-            -DAPPLE=1 -DIOS=1 -D_IOS=1 \
-            -DPOSIX=1 -D_POSIX=1 -DPLATFORM_POSIX=1 -DGNUC \
-            -DNO_MALLOC_OVERRIDE -DNDEBUG \
-            -I"$UPSTREAM_DIR/public" \
-            -I"$UPSTREAM_DIR/public/tier0" \
-            -I"$UPSTREAM_DIR/public/tier1" \
-            -I"$UPSTREAM_DIR/common" \
-            -I"$UPSTREAM_DIR/tier1" \
-            -I"$UPSTREAM_DIR/tier0" \
-            -I"$UPSTREAM_DIR/external/vpc/public" \
-            -c "$UPSTREAM_DIR/tier1/checksum_crc.cpp" \
-            -o build/ios-arm64-proof/objects/checksum_crc.o \
-            2>&1 | tee build/ios-arm64-proof/logs/compile.txt
-          xcrun --sdk iphoneos libtool -static \
-            build/ios-arm64-proof/objects/checksum_crc.o \
-            -o build/ios-arm64-proof/libsource-tier1-checksum.a \
-            2>&1 | tee build/ios-arm64-proof/logs/archive.txt
+          bash ci/tier1-ios/build_tier1.sh "$UPSTREAM_DIR"
           {
             echo "upstream_url=$UPSTREAM_URL"
             echo "upstream_sha=$UPSTREAM_SHA"
-            echo "source_file=tier1/checksum_crc.cpp"
-            echo "header_file=public/tier1/checksum_crc.h"
-          } | tee build/ios-arm64-proof/source-manifest.txt
+          } | tee build/ios-tier1/upstream-manifest.txt
 
-      - name: Package and verify ARM64 artifact
+      - name: Package and verify Tier1 ARM64 artifact
         shell: bash
         run: |
           set -euxo pipefail
+          mkdir -p build/ios-tier1/logs
           xcodebuild -create-xcframework \
-            -library build/ios-arm64-proof/libsource-tier1-checksum.a \
-            -output build/ios-arm64-proof/SourceTier1Checksum.xcframework \
-            2>&1 | tee build/ios-arm64-proof/logs/xcodebuild.txt
+            -library build/ios-tier1/libsource-tier1-ios-arm64.a \
+            -output build/ios-tier1/SourceTier1IOSArm64.xcframework \
+            2>&1 | tee build/ios-tier1/logs/xcodebuild.txt
           {
-            file build/ios-arm64-proof/objects/checksum_crc.o
-            file build/ios-arm64-proof/libsource-tier1-checksum.a
-            xcrun otool -arch arm64 -hv build/ios-arm64-proof/objects/checksum_crc.o
-            xcrun otool -arch arm64 -l build/ios-arm64-proof/objects/checksum_crc.o
-            xcrun lipo -info build/ios-arm64-proof/libsource-tier1-checksum.a
-            xcrun lipo -info build/ios-arm64-proof/SourceTier1Checksum.xcframework/ios-arm64/libsource-tier1-checksum.a
-            xcrun nm -arch arm64 -g build/ios-arm64-proof/libsource-tier1-checksum.a
-            xcrun nm -arch arm64 -u build/ios-arm64-proof/libsource-tier1-checksum.a
-            shasum -a 256 build/ios-arm64-proof/libsource-tier1-checksum.a
-          } 2>&1 | tee build/ios-arm64-proof/logs/verification.txt
+            file build/ios-tier1/objects/*.o
+            file build/ios-tier1/libsource-tier1-ios-arm64.a
+            xcrun ar -t build/ios-tier1/libsource-tier1-ios-arm64.a
+            xcrun lipo -info build/ios-tier1/libsource-tier1-ios-arm64.a
+            xcrun nm -arch arm64 -g build/ios-tier1/libsource-tier1-ios-arm64.a
+            xcrun nm -arch arm64 -u build/ios-tier1/libsource-tier1-ios-arm64.a
+            shasum -a 256 build/ios-tier1/libsource-tier1-ios-arm64.a
+          } 2>&1 | tee build/ios-tier1/logs/verification.txt
 
-      - name: Upload proof and logs
+          while IFS=$'\t' read -r source status object log; do
+            [[ "$source" == "source" ]] && continue
+            if [[ "$status" == "VERIFIED" ]]; then
+              xcrun otool -arch arm64 -hv "$object"
+              xcrun otool -arch arm64 -l "$object" | grep -E '^(Load command|      cmd LC_BUILD_VERSION| platform |    minos |      sdk |      filetype|      cputype|      nundefsym)' || true
+            fi
+          done < build/ios-tier1/compile-summary.tsv \
+            | tee build/ios-tier1/logs/object-metadata.txt
+
+      - name: Evaluate complete Tier1 source set
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cat build/ios-tier1/counts.txt
+          awk -F '\t' 'NR > 1 && $2 != "VERIFIED" { failures++ } END { exit failures ? 1 : 0 }' build/ios-tier1/compile-summary.tsv
+
+      - name: Upload Tier1 build and logs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
         with:
-          name: ios-arm64-proof-${{ github.sha }}
-          path: build/ios-arm64-proof
+          name: ios-tier1-arm64-${{ github.sha }}
+          path: build/ios-tier1
           if-no-files-found: error
           retention-days: 14

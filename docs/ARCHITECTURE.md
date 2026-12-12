@@ -88,6 +88,29 @@ bridge. Callbacks to Swift must return on the documented main queue.
 
 ## Runtime subsystems
 
+### Tier1 build layer
+
+Phase 1.2 introduces a reproducible source-level build gate between the upstream
+tree and Engine Runtime. `ci/tier1-ios/build_tier1.sh` discovers the pinned
+upstream `tier1` sources, compiles them independently for `arm64-apple-ios` and
+creates `libsource-tier1-ios-arm64.a` only from successful objects. The archive
+is an engine library component; it is not an executable, signed app or complete
+runtime. Failed source units remain visible in `compile-summary.tsv` and are
+not replaced by stubs.
+
+The next dependency edge is:
+
+```text
+Tier1 archive -> tier0/platform -> tier2/tier3/vstdlib/mathlib
+              -> appframework/filesystem -> Engine Core -> client/game modules
+```
+
+The Phase 1.2 driver intentionally remains direct Apple Clang orchestration. The
+selected upstream build system is Waf, and the immediate goal is an exact,
+diagnosable source boundary. A CMake migration is not justified until the Waf
+configuration and iOS platform dependencies are proven across more than this
+library.
+
 ### Platform and lifecycle
 
 An iOS adapter owns the application lifecycle, drawable size/orientation,
