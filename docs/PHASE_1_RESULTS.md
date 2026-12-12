@@ -1,6 +1,6 @@
 # Phase 1 results: real Source Engine iOS ARM64 compilation
 
-Date: **2026-12-12**  
+Date: **2026-12-12**
 Status: **IN PROGRESS — workflow pending after migration to a real Source file**
 
 ## Scope
@@ -54,6 +54,17 @@ xcrun --sdk iphoneos clang++ \
 The object is archived as `libsource-tier1-checksum.a` and wrapped into
 `EngineProof.xcframework`. The artifact is a Source Engine tier-library
 component, not a complete engine binary or an iOS application.
+
+## First GitHub Actions attempt
+
+Run: [48971430583](https://github.com/GeORgick777/cssource-ios/actions/runs/48971430583)
+
+Result: **BLOCKED before runner allocation**. GitHub annotation reported:
+`The configuration 'macos-14-arm64-us-xl' is not supported`.
+The job had zero executed steps and zero billable milliseconds, so no compiler,
+SDK or Source translation-unit result can be claimed from that run. The workflow
+was changed from `macos-14` to `macos-15`; the next dispatch is the first valid
+compile attempt.
 
 ## Results
 
