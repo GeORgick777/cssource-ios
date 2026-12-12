@@ -27,15 +27,17 @@ def validate_message(commit: str, message: bytes) -> list[str]:
 def github_commit_message(commit: str) -> bytes:
     repository = os.environ.get("GITHUB_REPOSITORY")
     token = os.environ.get("GH_TOKEN")
-    if not repository or not token:
-        raise RuntimeError("git objects unavailable and GitHub API environment is not configured")
+    if not repository:
+        raise RuntimeError("git objects unavailable and GITHUB_REPOSITORY is not configured")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "cssource-ios-commit-validator",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(
         f"https://api.github.com/repos/{repository}/git/commits/{commit}",
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
-            "User-Agent": "cssource-ios-commit-validator",
-        },
+        headers=headers,
     )
     with urllib.request.urlopen(request, timeout=30) as response:
         payload = json.load(response)

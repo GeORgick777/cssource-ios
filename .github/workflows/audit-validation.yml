@@ -32,3 +32,7 @@ jobs:
         run: python Scripts/validate_audit.py
       - name: Validate Git commit message encoding
         run: python Scripts/validate_commit_messages.py
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
