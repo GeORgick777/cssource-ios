@@ -131,7 +131,6 @@ jobs:
           xcodebuild \
             -project ios/CSSourceIOS.xcodeproj \
             -scheme CSSourceIOS \
-            -target CSSourceIOS \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build/xcode-derived \
@@ -169,7 +168,6 @@ jobs:
           xcodebuild \
             -project ios/CSSourceIOS.xcodeproj \
             -scheme CSSourceIOS \
-            -target CSSourceIOS \
             -configuration Release \
             -sdk iphonesimulator \
             -derivedDataPath build/xcode-derived-simulator \
