@@ -112,6 +112,12 @@ them in Source order, then shuts them down in reverse order. This is recorded
 separately from the full `engine/` integration in `docs/PHASE_3_RESULTS.md` and
 ADR `docs/ADR/0005-phase3-appsystem-bootstrap.md`.
 
+The selected boundary has passed ARM64 compile/archive/link and unsigned iOS app
+builds, plus a two-session iOS Simulator lifecycle smoke test with successful
+Source AppSystem startup and controlled shutdown (run `48989373764`). This is
+runtime evidence for the bootstrap boundary, not for the full engine, renderer,
+CS:S game modules or gameplay; physical-device execution remains unverified.
+
 Phase 2 verified the first selected edge with real artifacts: 48 Tier1 objects,
 14 POSIX/iOS Tier0 objects and 3 vstdlib objects link into an ARM64 iOS Mach-O
 probe. The probe is intentionally narrower than the full runtime: `engine/`,

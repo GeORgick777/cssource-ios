@@ -124,10 +124,18 @@ filesystem_stdio, vpklib and tier2 boundary with
 builds the unsigned UIKit target in `ios/CSSourceIOS.xcodeproj`.
 
 The Phase 3 probe uses the upstream `CAppSystemGroup` lifecycle and the real
-filesystem/CVar interfaces. The app target is an ARM64 build gate only; it does
-not imply simulator execution, signing, physical-device launch, renderer, audio
-or gameplay support. Those statuses are recorded separately in
-`docs/PHASE_3_RESULTS.md`.
+filesystem/CVar interfaces. Run
+[48989373764](https://github.com/GeORgick777/cssource-ios/actions/runs/48989373764)
+passed the selected source compile/archive/link gates, built unsigned iPhoneOS
+and Simulator apps, installed/launched the app on an iPhone 16e running iOS 26.2
+Simulator, observed the complete Source lifecycle markers, and repeated a clean
+shutdown and launch. Artifact ID: `16622554600`. SHA-256 values and detailed
+scope are recorded in `docs/PHASE_3_RESULTS.md`.
+
+This verifies the selected AppSystem/filesystem bootstrap and UIKit Simulator
+lifecycle only. It does not verify physical-device installation, full `engine/`,
+renderer, audio, CS:S game modules, map loading or gameplay. Physical-device
+runtime remains blocked on signing/provisioning and device access.
 
 ## Signing boundaries
 
