@@ -14,7 +14,8 @@ ARM64 link boundary. В gate входят:
 - POSIX/iOS subset `tier0`, выбранный по upstream `tier0/wscript`;
 - реальные `vstdlib/cvar.cpp`, `vstdlib/KeyValuesSystem.cpp` и
   `vstdlib/random.cpp`;
-- executable link probe с `-force_load` для трёх static archives.
+- executable link probe с реальным Tier1 archive extraction и `-force_load` для
+  Tier0/vstdlib platform archives.
 
 Probe проверяет compile/link/platform metadata и symbol resolution. Он не
 является runtime, signed application, device launch или CS:S gameplay proof.
@@ -110,8 +111,11 @@ upstream и необходимо, чтобы direct Apple Clang invocation со�
 
 `ci/phase2-ios/engine_core_link_probe.cpp` вызывает реальные APIs из
 `CommandLine`, `CUtlBuffer`, `CUtlString`, `RandomSeed`, `ThreadGetCurrentId`
-и `Plat_FloatTime`. `link_probe.sh` подключает реальные Tier1, Tier0 и vstdlib
-archives через `-force_load`, затем сохраняет `file`, `otool`, `nm -u` и SHA-256.
+и `Plat_FloatTime`. `link_probe.sh` подключает реальный Tier1 archive обычным
+static extraction, чтобы сохранить upstream alternative objects `diff.cpp` и
+`undiff.cpp` без искусственного duplicate-symbol failure; Tier0 и vstdlib
+archives подключаются через `-force_load`. Затем сохраняются `file`, `otool`,
+`nm -u` и SHA-256.
 
 Успешный executable link означает, что заявленная граница archive-level
 символов разрешена Apple linker и указанными source components. Это не
@@ -119,13 +123,13 @@ archives через `-force_load`, затем сохраняет `file`, `otool`
 
 ## Remote result
 
-Run `48978252971` подтвердил `Tier1 48/48`, `Tier0 14/14` и `vstdlib 3/3`
+Run `48978430310` подтвердил `Tier1 48/48`, `Tier0 14/14` и `vstdlib 3/3`
 translation units, а также создание трёх реальных ARM64 archives. Его link
-probe был **BLOCKED** на несовпадении C/C++ linkage для Tier0 symbols: standalone
-Tier0 compile имел `TIER0_DLL_EXPORT`, тогда как static consumers имели
-`STATIC_TIER0`. Дополнительно linker предъявил системные `iconv_*` symbols.
-Оба условия исправлены в текущем build driver; следующий run должен отдельно
-подтвердить link outcome.
+probe был **BLOCKED** на duplicate symbol `ApplyDiffs` при `-force_load` всего
+Tier1 archive: upstream archive содержит альтернативные реальные
+`diff.cpp`/`undiff.cpp` implementations. Текущий probe оставляет Tier1 archive
+в штатном extraction mode и принудительно загружает только Tier0/vstdlib;
+следующий run должен отдельно подтвердить link outcome.
 
 Этот раздел заполняется после выполнения
 [Phase 2 workflow](../.github/workflows/ios-phase2-link.yml) фактическими:
