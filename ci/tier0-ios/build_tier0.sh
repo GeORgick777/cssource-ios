@@ -75,6 +75,7 @@ SOURCES=(
   tier0/platform_posix.cpp
   tier0/threadtools.cpp
   tier0/tier0_strtools.cpp
+  tier0/tslist.cpp
   tier0/vprof.cpp
   tier0/vcrmode_posix.cpp
 )
