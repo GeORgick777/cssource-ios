@@ -29,6 +29,7 @@ REQUIRED_FILES = (
     "docs/PHASE_1_2_RESULTS.md",
     "docs/IOS_BUILD.md",
     "docs/DEPENDENCY_STATUS.md",
+    "docs/PHASE_2_RESULTS.md",
 )
 
 AUDITED_COMMITS = (
