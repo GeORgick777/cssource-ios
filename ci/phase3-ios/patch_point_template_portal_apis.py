@@ -2,6 +2,7 @@
 """Guard Portal-only point-template APIs absent from the pinned CS:S target."""
 
 from pathlib import Path
+import re
 import sys
 
 
@@ -18,20 +19,35 @@ def main() -> int:
 
     source = Path(sys.argv[1]) / "game/server/point_template.cpp"
     data = source.read_bytes()
-    data = replace_once(
-        data,
-        b"\t\tif( AllowNameFixup() )\r\n\t\t{\r\n\t\t\tpEntity->MarkNeedsNamePurge();\r\n\t\t}\r\n",
-        b"#ifdef PORTAL2\r\n\t\tif( AllowNameFixup() )\r\n\t\t{\r\n\t\t\tpEntity->MarkNeedsNamePurge();\r\n\t\t}\r\n#endif\r\n",
-        source,
+    name_purge = re.compile(
+        rb"(?m)^\t\tif\( AllowNameFixup\(\) \)\r?\n"
+        rb"\t\t\{\r?\n"
+        rb"\t\t\tpEntity->MarkNeedsNamePurge\(\);\r?\n"
+        rb"\t\t\}\r?\n"
     )
+    matches = list(name_purge.finditer(data))
+    if len(matches) != 1:
+        raise RuntimeError(f"expected one matching name-purge fragment in {source}")
+    newline = b"\r\n" if b"\r\n" in data else b"\n"
+    replacement = newline.join((
+        b"#ifdef PORTAL2",
+        b"\t\tif( AllowNameFixup() )",
+        b"\t\t{",
+        b"\t\t\tpEntity->MarkNeedsNamePurge();",
+        b"\t\t}",
+        b"#endif",
+        b"",
+    ))
+    match = matches[0]
+    data = data[:match.start()] + replacement + data[match.end():]
     script_start = data.index(b"void ScriptInstallPreSpawnHook()")
     script_end = len(data)
     script_block = data[script_start:script_end]
     if b"#ifdef PORTAL2" in script_block:
         raise RuntimeError(f"Portal script block was already transformed in {source}")
-    if not script_block.endswith(b"\r\n"):
+    if not script_block.endswith(newline):
         raise RuntimeError(f"unexpected line endings at end of {source}")
-    guarded = b"#ifdef PORTAL2\r\n" + script_block + b"#else\r\n" + b'''void ScriptInstallPreSpawnHook()
+    guarded = b"#ifdef PORTAL2" + newline + script_block + b"#else" + newline + b'''void ScriptInstallPreSpawnHook()
 {
 }
 
@@ -46,7 +62,7 @@ void ScriptPostSpawn( CScriptScope *, CBaseEntity **, int )
 
 #endif // PORTAL2
 
-'''.replace(b"\n", b"\r\n")
+'''.replace(b"\n", newline)
     data = data[:script_start] + guarded + data[script_end:]
     data = replace_once(
         data,
