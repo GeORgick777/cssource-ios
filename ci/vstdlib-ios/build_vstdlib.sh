@@ -59,6 +59,7 @@ CXX_FLAGS=(-std=c++17 "${COMMON_FLAGS[@]}" -include "$UPSTREAM_DIR/tier0/pch_tie
 # Реальные vstdlib consumers Tier1: cvar, KeyValuesSystem и random.
 SOURCES=(
   vstdlib/cvar.cpp
+  vstdlib/jobthread.cpp
   vstdlib/KeyValuesSystem.cpp
   vstdlib/random.cpp
 )
