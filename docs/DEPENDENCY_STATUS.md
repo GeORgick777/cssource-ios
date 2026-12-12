@@ -25,11 +25,19 @@ external prerequisite prevents the step.
 |---|---|---|
 | Full `tier1` inventory | **VERIFIED** | 47 `.cpp`, 3 local headers, 86 public headers at pinned upstream commit |
 | Upstream extra C unit | **VERIFIED** | `utils/lzma/C/LzmaDec.c` listed by `tier1/wscript` |
-| Automated unit discovery | **LIKELY** | `ci/tier1-ios/build_tier1.sh` uses the fetched tree, not a hand-maintained source subset; remote run pending |
-| Individual Tier1 compile results | **UNKNOWN** | Pending workflow run; one log and status per unit |
-| Common Tier1 archive | **UNKNOWN** | Pending `libtool -static` after successful objects |
+| Automated unit discovery | **VERIFIED** | Run `48974210162` discovered and processed 48 units from the fetched tree |
+| Individual Tier1 compile results | **VERIFIED** | Run `48974210162`: 21 VERIFIED, 27 BLOCKED, per-unit logs preserved |
+| Common Tier1 archive | **VERIFIED** | Run `48974210162`: 21 real objects archived; full source set still blocked |
 | `pathmatch.cpp` | **UNKNOWN** | Not in upstream non-Windows wscript; explicitly measured by Phase 1.2 inventory |
 | Win32-conditional units | **UNKNOWN** | `KeyValues.cpp`, `interface.cpp`, `NetAdr.cpp`, `memstack.cpp`, `uniqueid.cpp`; compiler diagnostics required |
 | Engine Core handoff | **LIKELY** | `engine/wscript` identifies tier0/tier1/tier2/tier3/vstdlib/mathlib and external libraries |
+
+### Confirmed first-run blockers
+
+| Blocker | Status | Next action |
+|---|---|---|
+| `g_pMemAlloc` in `public/tier1/utlmemory.h:337` | **VERIFIED** root cause | Define `REMEMBER_ALLOC_SIZE_FOR_VALGRIND=1` for iOS compile configuration |
+| C++17 `register` in `checksum_md5.cpp` | **VERIFIED** root cause | Apply `-Wno-register` only to this legacy unit |
+| `fileio.cpp` `CDirWatcher` declaration mismatch | **BLOCKED** | Inspect after common memory error is removed; prepare guarded iOS declaration/implementation adaptation if still present |
 
 GameData remains external user data and is not fetched, bundled or committed.

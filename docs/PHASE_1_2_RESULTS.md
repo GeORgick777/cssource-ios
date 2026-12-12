@@ -1,7 +1,7 @@
 # Phase 1.2: полноценная компиляция Tier1 для iOS ARM64
 
 Дата начала: **2026-12-12**
-Статус: **IN PROGRESS — inventory завершён, полный remote build ожидает запуска**
+Статус: **IN PROGRESS — первый полный run завершён, устранение общей compile-причины продолжается**
 
 ## Цель и границы
 
@@ -167,10 +167,11 @@ tier0 public headers + common headers + mathlib headers
 |---|---|
 | Полный inventory `.cpp`/`.h` | **VERIFIED** по pinned upstream tree |
 | Dependency graph | **LIKELY**, основан на реальных includes и `tier1/wscript`; окончательная граница symbols — после compile/link logs |
-| Масштабируемый driver | **LIKELY**, подготовлен в workflow, remote run pending |
+| Масштабируемый driver | **VERIFIED** run `48974210162`; 48 units обработаны автоматически |
 | `tier1/checksum_crc.cpp` | **VERIFIED** предыдущим run `48972268983` |
-| Остальные 47/48 units | **UNKNOWN** до Phase 1.2 Actions run |
-| Общий Tier1 archive | **UNKNOWN** до Phase 1.2 Actions run |
+| Первый полный compile | **VERIFIED** run `48974210162`: 21/48 units |
+| Первый общий Tier1 archive | **VERIFIED** run `48974210162`: 21 objects |
+| Остальные units | **BLOCKED** в первом run; 25 имели общий `g_pMemAlloc` header error, `checksum_md5.cpp` — legacy `register`, `fileio.cpp` — declaration mismatch |
 | Engine Core dependency handoff | **LIKELY**, подготовлен ниже; link proof ещё не выполнялся |
 
 ## Build and verification policy
@@ -196,3 +197,29 @@ units с уже созданным Tier1 archive и отдельным tier0/pla
 До remote execution нельзя присваивать units статус VERIFIED. Если полный набор
 не соберётся, Phase 1.2 завершается доступным archive, а каждая причина
 фиксируется как BLOCKED с исходником и compiler diagnostic.
+
+## Первый полный remote run
+
+Run: [48974210162](https://github.com/GeORgick777/cssource-ios/actions/runs/48974210162)
+
+| Результат | Значение |
+|---|---|
+| Discovered translation units | 48 |
+| Successfully compiled | 21 |
+| Blocked | 27 |
+| Archive members | 21 objects |
+| Archive | `libsource-tier1-ios-arm64.a` |
+| Archive SHA-256 | `e1381b825b67edf14924c427770931c69e3450427a2793aa0e844dd24a7e4cea` |
+| XCFramework | `SourceTier1IOSArm64.xcframework` |
+
+Причины первого run:
+
+- 25 units получили `public/tier1/utlmemory.h:337: use of undeclared identifier 'g_pMemAlloc'` из-за несовпадения iOS `NO_MALLOC_OVERRIDE` configuration с upstream `_LINUX`-only `REMEMBER_ALLOC_SIZE_FOR_VALGRIND` path.
+- `checksum_md5.cpp` использует legacy `register`, который Apple Clang
+  диагностирует как ошибку в C++17.
+- `fileio.cpp` после общего memory error также содержит
+  `CDirWatcher::AddFileToChangeList` declaration mismatch: implementation
+  unconditional, declaration guarded by `OSX`/`LINUX`/`WIN32`.
+
+Следующий run проверяет первые две минимальные build-configuration fixes;
+`fileio.cpp` остаётся отдельной source-level iOS adaptation gate.

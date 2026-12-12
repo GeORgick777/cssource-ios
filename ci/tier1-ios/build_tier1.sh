@@ -35,6 +35,7 @@ COMMON_FLAGS=(
   -DNO_HOOK_MALLOC
   -DNO_MEMOVERRIDE_NEW_DELETE
   -DNO_MALLOC_OVERRIDE
+  -DREMEMBER_ALLOC_SIZE_FOR_VALGRIND=1
   -DTIER1_STATIC_LIB=1
   -DNDEBUG
   -I"$UPSTREAM_DIR/public"
@@ -77,6 +78,9 @@ while IFS=$'\t' read -r source kind _; do
   else
     compiler=clang++
     flags=("${CXX_FLAGS[@]}")
+    if [[ "$stem" == "checksum_md5" ]]; then
+      flags+=(-Wno-register)
+    fi
   fi
 
   {
