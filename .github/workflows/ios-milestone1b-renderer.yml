@@ -70,6 +70,7 @@ jobs:
           python3 ci/phase3-ios/generate_spawn_helper_header.py "$upstream"
           python3 ci/phase3-ios/patch_devshot_local_player.py "$upstream"
           python3 ci/phase3-ios/patch_point_template_portal_apis.py "$upstream"
+          python3 ci/phase3-ios/patch_non_portal_vscript.py "$upstream"
           python3 ci/phase3-ios/audit_renderer_backend.py "$upstream" \
             --output build/phase3/renderer-backend-audit.json \
             | tee build/phase3/logs/renderer-backend-audit.txt

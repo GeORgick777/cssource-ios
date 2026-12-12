@@ -12,12 +12,8 @@ def replace_once(data: bytes, old: bytes, new: bytes, source: Path) -> bytes:
     return data.replace(old, new, 1)
 
 
-def main() -> int:
-    if len(sys.argv) != 2:
-        print(f"usage: {sys.argv[0]} <upstream-source-directory>", file=sys.stderr)
-        return 2
-
-    source = Path(sys.argv[1]) / "game/server/point_template.cpp"
+def transform(root: Path) -> None:
+    source = root / "game/server/point_template.cpp"
     data = source.read_bytes()
     name_purge = re.compile(
         rb"(?m)^\t\tif\( AllowNameFixup\(\) \)\r?\n"
@@ -47,22 +43,7 @@ def main() -> int:
         raise RuntimeError(f"Portal script block was already transformed in {source}")
     if not script_block.endswith(newline):
         raise RuntimeError(f"unexpected line endings at end of {source}")
-    guarded = b"#ifdef PORTAL2" + newline + script_block + b"#else" + newline + b'''void ScriptInstallPreSpawnHook()
-{
-}
-
-bool ScriptPreInstanceSpawn( CScriptScope *, CBaseEntity *, string_t )
-{
-\treturn true;
-}
-
-void ScriptPostSpawn( CScriptScope *, CBaseEntity **, int )
-{
-}
-
-#endif // PORTAL2
-
-'''.replace(b"\n", newline)
+    guarded = b"#ifdef PORTAL2" + newline + script_block + b"#endif // PORTAL2" + newline
     data = data[:script_start] + guarded + data[script_end:]
     data = replace_once(
         data,
@@ -71,6 +52,17 @@ void ScriptPostSpawn( CScriptScope *, CBaseEntity **, int )
         source,
     )
     source.write_bytes(data)
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print(f"usage: {sys.argv[0]} <upstream-source-directory>", file=sys.stderr)
+        return 2
+    try:
+        transform(Path(sys.argv[1]))
+    except RuntimeError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
     print("Guarded Portal-only point-template APIs and adapted entity-name access.")
     return 0
 
