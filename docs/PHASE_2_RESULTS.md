@@ -1,7 +1,7 @@
 # Phase 2: Tier0 / platform / Engine Core link gate
 
 Дата начала: **2026-12-12**
-Статус: **IN PROGRESS — workflow и dependency map подготовлены, финальный remote run ожидает выполнения**
+Статус: **IN PROGRESS — compile/archive gate VERIFIED, Engine Core link probe повторяется после ABI fix**
 
 ## Цель и границы
 
@@ -118,6 +118,14 @@ archives через `-force_load`, затем сохраняет `file`, `otool`
 означает, что весь `engine/` или iOS runtime собран.
 
 ## Remote result
+
+Run `48978252971` подтвердил `Tier1 48/48`, `Tier0 14/14` и `vstdlib 3/3`
+translation units, а также создание трёх реальных ARM64 archives. Его link
+probe был **BLOCKED** на несовпадении C/C++ linkage для Tier0 symbols: standalone
+Tier0 compile имел `TIER0_DLL_EXPORT`, тогда как static consumers имели
+`STATIC_TIER0`. Дополнительно linker предъявил системные `iconv_*` symbols.
+Оба условия исправлены в текущем build driver; следующий run должен отдельно
+подтвердить link outcome.
 
 Этот раздел заполняется после выполнения
 [Phase 2 workflow](../.github/workflows/ios-phase2-link.yml) фактическими:
