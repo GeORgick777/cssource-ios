@@ -1,0 +1,119 @@
+name: iOS Milestone 1B renderer dependency and engine build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/ios-milestone1b-renderer.yml"
+      - "ci/phase3-ios/**"
+      - "docs/MILESTONE_1B_RENDERER_BRINGUP.md"
+      - "docs/ADR/0006-ios-renderer-backend.md"
+
+permissions:
+  contents: read
+
+jobs:
+  renderer-build:
+    runs-on: macos-15
+    timeout-minutes: 300
+    steps:
+      - name: Checkout pinned project tree
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Capture Apple toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p build/phase3/logs
+          {
+            echo "commit=$GITHUB_SHA"
+            sw_vers
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+            xcrun --sdk iphonesimulator --show-sdk-version
+            xcrun --find clang
+            xcrun clang --version
+            cmake --version
+            python3 --version
+          } 2>&1 | tee build/phase3/logs/renderer-toolchain.txt
+
+      - name: Fetch exact upstream and thirdparty sources
+        shell: bash
+        run: |
+          set -euxo pipefail
+          upstream=build/source-engine-ios-render-build
+          git clone --filter=blob:none --no-checkout \
+            https://github.com/IHateNumber3/source-engine-ios-render-build.git "$upstream"
+          git -C "$upstream" fetch --depth 1 origin efda7d36c57215bcb0f1e676341e77c448b91a90
+          git -C "$upstream" checkout --detach efda7d36c57215bcb0f1e676341e77c448b91a90
+          git -C "$upstream" submodule update --init --depth 1
+          test "$(git -C "$upstream" rev-parse HEAD)" = efda7d36c57215bcb0f1e676341e77c448b91a90
+          test "$(git -C "$upstream/thirdparty" rev-parse HEAD)" = c5b901ecef515ea068fa8b8a19ca5cd5353905cb
+          test "$(git -C "$upstream/ivp" rev-parse HEAD)" = 47533475e01cbff05fbc3bbe8b4edc485f292cea
+          test "$(git -C "$upstream/lib" rev-parse HEAD)" = 86a66ee92d9fda0a09f54a435e850faa7ab5d0fa
+          python3 ci/tier1-ios/apply_ios_patches.py "$upstream"
+          python3 ci/phase3-ios/apply_phase3_patches.py "$upstream"
+          python3 ci/phase3-ios/audit_renderer_backend.py "$upstream" \
+            --output build/phase3/renderer-backend-audit.json \
+            | tee build/phase3/logs/renderer-backend-audit.txt
+          python3 ci/phase3-ios/audit_togles_surface.py "$upstream" \
+            --output build/phase3/togles-call-surface.json \
+            | tee build/phase3/logs/togles-call-surface.txt
+
+      - name: Verify ANGLE release assets for device and Simulator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 ci/phase3-ios/verify_angle_assets.py build/phase3/angle \
+            | tee build/phase3/logs/angle-verification.txt
+
+      - name: Build SDL2 static archives for iPhoneOS and Simulator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          bash ci/phase3-ios/build_sdl_matrix.sh \
+            build/source-engine-ios-render-build build/phase3/sdl
+
+      - name: Build pinned Source AppSystems and renderer for iPhoneOS
+        shell: bash
+        run: |
+          set -euxo pipefail
+          upstream=build/source-engine-ios-render-build
+          angle=build/phase3/angle/iphoneos
+          mkdir -p "$upstream/thirdparty/angle/include" "$upstream/Frameworks"
+          cp -R "$angle/include/." "$upstream/thirdparty/angle/include/"
+          cp -R "$angle/libEGL.framework" "$upstream/Frameworks/"
+          cp -R "$angle/libGLESv2.framework" "$upstream/Frameworks/"
+          bash "$upstream/scripts/ios/build-deps.sh" \
+            2>&1 | tee build/phase3/logs/source-dependencies-device.txt
+          bash "$upstream/scripts/ios/package-ipa.sh" \
+            2>&1 | tee build/phase3/logs/source-engine-device.txt
+
+      - name: Inspect built engine and dependency artifacts
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -u
+          mkdir -p build/phase3/reports
+          find build/phase3 -type f \( -name '*.a' -o -name '*.dylib' -o -name 'SDL2' -o -name 'libEGL' -o -name 'libGLESv2' \) -print \
+            > build/phase3/reports/binary-files.txt || true
+          while IFS= read -r binary; do
+            [ -f "$binary" ] || continue
+            {
+              echo "===== $binary ====="
+              xcrun lipo -archs "$binary" 2>&1 || true
+              xcrun otool -l "$binary" 2>&1 || true
+              xcrun nm -gU "$binary" 2>&1 || true
+            } >> build/phase3/reports/binary-inspection.txt
+          done < build/phase3/reports/binary-files.txt
+          find build/phase3 -type f -not -name SHA256SUMS.txt -print0 \
+            | sort -z | xargs -0 shasum -a 256 > build/phase3/reports/SHA256SUMS.txt
+
+      - name: Upload renderer build logs and artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: ios-milestone1b-renderer-${{ github.sha }}
+          path: build/phase3
+          if-no-files-found: warn
+          retention-days: 30
