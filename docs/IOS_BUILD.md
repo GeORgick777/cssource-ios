@@ -1,5 +1,43 @@
 # iOS build instructions
 
+## Git commit message encoding
+
+Run `python Scripts/validate_commit_messages.py` to inspect the raw UTF-8
+messages in every commit reachable from local refs. The CI checkout fetches full
+history before running this check. It rejects invalid UTF-8 and runs of three or
+more `?` replacement characters; ordinary question-mark punctuation remains
+valid. Use a UTF-8-aware Git client/terminal when creating messages, for example
+`git -c i18n.commitEncoding=UTF-8 commit -F <UTF-8-file>`; avoid passing
+non-ASCII text through a shell pipeline whose active code page is not UTF-8.
+
+The previously published damaged messages and their recovery are recorded in
+`docs/COMMIT_MESSAGE_UTF8_RECOVERY.md`.
+
+## Milestone 1B renderer audit
+
+The exact-pinned source audit can be run without Apple tools:
+
+```bash
+python3 ci/phase3-ios/audit_renderer_backend.py \
+  research/upstream/source-engine-ios-render-build \
+  --output build/renderer-backend-audit.json
+```
+
+The Phase 3 macOS workflow runs this as Gate A and uploads the JSON/log with its
+other artifacts. It validates source revision and reports dependency/backend
+inputs; it does not compile or run graphics code. The compatibility matrix and
+the separate backend-build, context/device, Source-integration and first-frame
+gates are documented in `docs/MILESTONE_1B_RENDERER_BRINGUP.md`.
+
+Milestone 1B has a separate macOS workflow:
+`.github/workflows/ios-milestone1b-renderer.yml`. It verifies pinned ANGLE device
+and Simulator archives, builds an SDL static archive matrix, then attempts the
+pinned upstream device build. The Apple runner checks release framework minimum
+iOS version and deployment target compatibility. Its ToGLES direct-call
+inventory is source analysis, not a substitute for compile/link or Simulator
+runtime evidence. Overall current gate statuses are in
+`docs/MILESTONE_1B_FINAL_RESULTS.md`.
+
 ## GitHub Actions
 
 The supported Phase 1.2 entry point is:

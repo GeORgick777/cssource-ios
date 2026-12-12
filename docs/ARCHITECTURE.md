@@ -140,14 +140,15 @@ is suspended.
 
 ### Graphics
 
-The official SDK has no verified iOS renderer target. The implementation must
-select a real backend and record it from the build. ANGLE/EGL/GLES over Metal
-is the first compatibility candidate because it can preserve a GLES-facing
-Source renderer while using Metal underneath. ANGLE requires a separate
-source/binary license and supply-chain audit plus actual arm64 build proof.
-Native Metal remains the long-term Apple candidate, but it requires a larger
-material/shader/state-porting effort. A renderer flag or source `#ifdef IOS`
-is not a support claim.
+ADR `docs/ADR/0006-ios-renderer-backend.md` selects the pinned upstream
+`shaderapidx9` + `DX_TO_GL_ABSTRACTION` → ToGLES path for investigation. Its
+D3D9-shaped device methods remain active and need exact iOS compile/runtime
+proof. SDL2 is a separate dependency and optional ANGLE/EGL Metal window path
+has not been verified; the source audit checkout has the exact pinned
+`thirdparty` submodule, while graphics builds remain unverified. Source evidence,
+dependency provenance and separate M1B gates are in
+`docs/MILESTONE_1B_RENDERER_BRINGUP.md`. A renderer flag or
+source `#ifdef IOS` is not a support claim.
 
 ### Audio
 

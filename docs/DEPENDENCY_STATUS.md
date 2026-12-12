@@ -79,5 +79,23 @@ translation units, три ARM64 archives и `Mach-O arm64` Engine Core link prob
 | renderer / audio / input | **NEEDS_IOS_ADAPTATION** | separate subsystem integration gates |
 | full `engine/` | **BUILDABLE** | first compile output defines next source set |
 
+## Milestone 1B renderer bring-up audit
+
+| Area | Status | Evidence / next gate |
+|---|---|---|
+| Pinned upstream source audit | **VERIFIED** | `ci/phase3-ios/audit_renderer_backend.py`, pinned SHA checked exactly |
+| Backend decision | **VERIFIED (recorded)** | `shaderapidx9` + DX abstraction → ToGLES; SDL2 drawable; ANGLE/EGL Metal candidate has verified release bytes but unverified Mach-O/deployment/runtime |
+| `shaderapidx9` GL-abstraction device path | **VERIFIED (source inspection)** | `Connect()` calls `ToGLConnectLibraries()` and still calls `Direct3DCreate9()`; ToGLES implements D3D-shaped methods |
+| ToGLES API translation | **VERIFIED (source inventory)** | `dxabstract.cpp` implementations and `public/togles` inline surface inspected; full call graph/build/link not attempted |
+| ToGL license header | **VERIFIED (source inspection)** | `TOGL CODE LICENSE`, MIT terms in public and implementation files |
+| SDL2 pinned source | **VERIFIED (source only)** | submodule SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb`, SDL 2.0.17 and `LICENSE.txt` inspected; no iOS build performed |
+| ANGLE release assets | **VERIFIED (hash + archive metadata)** | device and Simulator ARM64 archives downloaded; SHA-256 matches GitHub release digests; frameworks declare iOS 16.0 (upstream toolchain targets 12.0); Mach-O/platform/runtime linking not verified |
+| Material System + shader graph iOS build | **NOT STARTED** | No renderer units in Phase 3 source manifest |
+| Backend ARM64 build/static link | **NOT STARTED** | Needs macOS CI and restored thirdparty inputs |
+| Graphics context/device/surface/present | **NOT STARTED** | No SDL/ANGLE runtime integration in app |
+| Material System runtime/Source integration | **NOT STARTED** | `EngineHost` registers CVar + filesystem only |
+| Source Renderer First Frame | **NOT VERIFIED** | Source-owned render operations and present required |
+
 Implementation and current unverified state are recorded in
-`docs/PHASE_3_RESULTS.md`.
+`docs/PHASE_3_RESULTS.md`, `docs/MILESTONE_1_RESULTS.md` and
+`docs/MILESTONE_1B_RENDERER_BRINGUP.md`.
