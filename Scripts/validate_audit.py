@@ -24,6 +24,10 @@ REQUIRED_FILES = (
     "docs/ADR/0001-phase0-source-boundary.md",
     "docs/ADR/0002-source1-ios-technical-route.md",
     "docs/ADR/0003-final-engine-selection.md",
+    "docs/ADR/0004-ios-engine-build.md",
+    "docs/PHASE_1_RESULTS.md",
+    "docs/IOS_BUILD.md",
+    "docs/DEPENDENCY_STATUS.md",
 )
 
 AUDITED_COMMITS = (

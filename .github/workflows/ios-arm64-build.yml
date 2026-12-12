@@ -38,7 +38,7 @@ jobs:
           mkdir -p build/ios-arm64-proof/logs
           {
             echo "runner=${RUNNER_OS} ${RUNNER_ARCH}"
-            echo "commit=$(git rev-parse HEAD)"
+            echo "commit=${GITHUB_SHA}"
             sw_vers
             xcodebuild -version
             xcodebuild -showsdks
@@ -101,15 +101,17 @@ jobs:
           set -euxo pipefail
           xcodebuild -create-xcframework \
             -library build/ios-arm64-proof/libsource-tier1-checksum.a \
-            -output build/ios-arm64-proof/EngineProof.xcframework \
+            -output build/ios-arm64-proof/SourceTier1Checksum.xcframework \
             2>&1 | tee build/ios-arm64-proof/logs/xcodebuild.txt
           {
             file build/ios-arm64-proof/objects/checksum_crc.o
+            file build/ios-arm64-proof/libsource-tier1-checksum.a
             xcrun otool -arch arm64 -hv build/ios-arm64-proof/objects/checksum_crc.o
             xcrun otool -arch arm64 -l build/ios-arm64-proof/objects/checksum_crc.o
             xcrun lipo -info build/ios-arm64-proof/libsource-tier1-checksum.a
-            xcrun lipo -info build/ios-arm64-proof/EngineProof.xcframework/ios-arm64/libsource-tier1-checksum.a
+            xcrun lipo -info build/ios-arm64-proof/SourceTier1Checksum.xcframework/ios-arm64/libsource-tier1-checksum.a
             xcrun nm -arch arm64 -g build/ios-arm64-proof/libsource-tier1-checksum.a
+            xcrun nm -arch arm64 -u build/ios-arm64-proof/libsource-tier1-checksum.a
             shasum -a 256 build/ios-arm64-proof/libsource-tier1-checksum.a
           } 2>&1 | tee build/ios-arm64-proof/logs/verification.txt
 
