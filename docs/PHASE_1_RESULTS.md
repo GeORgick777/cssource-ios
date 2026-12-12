@@ -1,7 +1,7 @@
 # Phase 1 results: real Source Engine iOS ARM64 compilation
 
 Date: **2026-12-12**
-Status: **IN PROGRESS — workflow pending after migration to a real Source file**
+Status: **IN PROGRESS — runner reached; source compile pending after checkout fix**
 
 ## Scope
 
@@ -63,8 +63,11 @@ Result: **BLOCKED before runner allocation**. GitHub annotation reported:
 `The configuration 'macos-14-arm64-us-xl' is not supported`.
 The job had zero executed steps and zero billable milliseconds, so no compiler,
 SDK or Source translation-unit result can be claimed from that run. The workflow
-was changed from `macos-14` to `macos-15`; the next dispatch is the first valid
-compile attempt.
+was changed from `macos-14` to `macos-15`; the next run allocated a runner but
+its Git checkout failed because GitHub's hosted checkout could not fetch the
+SHA-256 object-format commit. The workflow now downloads the authenticated
+GitHub source archive instead of negotiating a Git fetch. No compiler result can
+be claimed from run `48971655467`.
 
 ## Results
 

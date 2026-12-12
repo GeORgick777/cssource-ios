@@ -16,8 +16,20 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Checkout source archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          archive="$RUNNER_TEMP/cssource-ios.tar.gz"
+          curl --fail --retry 3 --location \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output "$archive"
+          tar --extract --gzip --file "$archive" \
+            --strip-components=1 --directory "$GITHUB_WORKSPACE"
 
       - name: Capture Apple toolchain
         shell: bash
