@@ -1,9 +1,11 @@
 # Milestone 1B — Source Renderer backend bring-up
 
-Дата проверки checkout/upstream: **2026-12-12**
+Дата проверки checkout/upstream: **2026-12-13**
 Общий статус: **IN PROGRESS**. Gate A статического аудита исходников пройден;
-backend build, graphics runtime, Source integration и First Source Render ещё не
-запускались.
+ANGLE assets прошли macOS verification; первая SDL iPhoneOS static archive
+скомпилирована на macOS, но первый matrix run остановился на неверном порядке
+аргументов `lipo`. Исправленная SDL matrix выполняется; graphics runtime, Source
+integration и First Source Render не запускались.
 
 ## Фактическая графическая архитектура
 
@@ -46,7 +48,7 @@ ToGLES здесь не native D3D9: его `IDirect3D9`/`IDirect3DDevice9`-shape
 | Material System | upstream `efda7d36…`; `materialsystem/wscript` | Source interfaces включают `IMaterialSystem`, `IMaterial`, render context; build зависит от `shaderlib`, `vtf`, `bitmap`, tiers и `vstdlib` | исходники есть, iOS build/runtime не выполнялись |
 | `shaderapidx9` | тот же upstream commit | GL abstraction ветка исключает Windows-only D3D9 link libraries в manifest; runtime factory/device calls остаются D3D9-shaped | compile/link/runtime не проверены |
 | ToGLES/ToGL | те же upstream sources; `togles/wscript` собирает `dxabstract.cpp`, `dx9asmtogl2.cpp`, GLM resources | файлы содержат `TOGL CODE LICENSE`, Copyright Valve 2011–2014, MIT grant; POSIX/Apple GL source path есть, iOS runtime отдельно не доказан | API translation подтверждена чтением исходников, build отсутствует |
-| SDL2 | upstream thirdparty submodule SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb`; `SDL_version.h` определяет 2.0.17 | `LICENSE.txt` — zlib-style SDL license; upstream iOS `build-deps.sh` CMake-builds vendored SDL, затем заворачивает static archive в dynamic framework | exact submodule восстановлен в research checkout; build/runtime не выполнялись |
+| SDL2 | upstream thirdparty submodule SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb`; `SDL_version.h` определяет 2.0.17 | `LICENSE.txt` — zlib-style SDL license; upstream iOS `build-deps.sh` CMake-builds vendored SDL, затем заворачивает static archive в dynamic framework | run `49000622700` собрал iPhoneOS ARM64 static archive; `lipo` verification упала из-за неверного порядка CLI arguments. Исправленный run `49001400422` проходит matrix повторно |
 | EGL/ANGLE | upstream `fetch-angle.sh`, tag `chromium-7151_rev1`, kivy `angle-builder` release asset | device SHA-256 `d2f50d8a0e1678a121bd76dcef42de1b7c2dd7c91cf18736345790d28ce13564`; Simulator SHA-256 `dc9ea8ca2d2db99d374085bc30895f421553f75dbfe98cb0eb518b562320d29b`; archive LICENSE inspected | both downloaded archive hashes match release digests; frameworks require iOS 16.0 while upstream target is 12.0; Mach-O/link/runtime await macOS CI |
 | UIKit/OpenGLES | Apple SDK framework, текущий app target | текущий Xcode project линкует `OpenGLES.framework` и содержит существующий UIKit app | host build ранее подтверждался только в Phase 3, этот сеанс на Windows его не повторяет |
 
@@ -78,15 +80,17 @@ UIApplication/event loop и не добавлялся конкурирующий
 |---|---|---|
 | M1B-A Dependency/source audit | **VERIFIED** | audit tool подтвердил exact upstream и thirdparty SHA, manifests; runtime claims остаются false |
 | M1B-B0 ANGLE asset integrity | **VERIFIED (local)** | device+Simulator SHA совпали с GitHub release metadata; archive contents inspected; Mach-O ждёт macOS |
-| M1B-B dependency build/link | **NOT RUN** | подготовлены macOS matrix/workflow, удалённый запуск не выполнен |
+| M1B-B dependency build/link | **SDL VERIFIED; SOURCE BUILD BLOCKED AT CONFIGURE** | run `49001400422` собрал iPhoneOS+Simulator ARM64 SDL archives, прошёл `lipo` и создал XCFramework; pinned Source waf configure остановился на отсутствующем `vscript`, targeted manifest fix подготовлен |
 | M1B-C context/device/surface/present | **NOT STARTED** | нет SDL/ANGLE binaries и runtime app target |
 | M1B-D Material System Source integration | **NOT STARTED** | `EngineHost` регистрирует только CVar/filesystem, engine/material systems отсутствуют |
 | M1B-E First Source Render | **NOT VERIFIED** | нет Source render operations/present evidence |
 
-Новых upstream source patches нет. Изменены только project audit/workflow/docs.
-Никакой графический component не был скомпилирован, архивирован, статически
-слинкован или запущен в этой сессии; ARM64 architectures, exported symbols,
-unresolved symbols, deployment target и screenshots отсутствуют.
+Новых upstream source patches нет. В CI применяется только узкая, воспроизводимая
+waf manifest adaptation к временному pinned checkout: удаляется отсутствующая
+безусловная `vscript` project entry для текущего `hl2` target, при этом две
+conditional Portal/Portal 2 entries остаются. Static patch logic проверен на
+копии pinned `wscript`. Source engine compile/link, graphics runtime и screenshots
+пока не подтверждены.
 
 ## Матрица используемых Source interfaces
 
@@ -111,10 +115,9 @@ Render gate.
    закрепляет оба release digest. Frameworks требуют iOS 16.0, upstream compile
    flags/SDL target равны 12.0; macOS build должен проверить возможность поднять
    deployment target или необходимость native OpenGL ES path без ANGLE.
-3. В текущем checkout нельзя проверить Xcode/SDK/Simulator или запустить iOS
-   приложение: они требуют macOS runner. Remote CI запуск не выполнялся:
-   локальная ветка отстаёт от переписанного SHA-256 remote `main`, а
-   незакоммиченные изменения должны быть безопасно перенесены на remote tree.
+3. Локальный Windows checkout не содержит Xcode/SDK/Simulator. Remote macOS runs
+   используют SHA-256-safe GitHub tarball transport; renderer gates выполняются
+   в GitHub Actions.
 4. Source graph глубже одной Material System archive: launcher/engine AppSystems,
    filesystem, cvar, SDL platform lifecycle, `shaderlib`/`stdshaders`, VTF,
    bitmap и transitive tier libraries должны быть собраны без фиктивных symbols.
@@ -124,9 +127,9 @@ Render gate.
 ## Следующий технический этап
 
 На macOS CI использовать exact pinned thirdparty tree и вывести submodule commit,
-SDL2 license/version и hashes всех outputs; после этого отдельно собрать SDL2,
-ToGLES, `shaderapidx9`, shaderlib/stdshaders/materialsystem
-и реальные transitive archives, сохраняя per-unit compile/link logs. Первой
+SDL2 license/version и hashes всех outputs; после этого пройти waf configure,
+собрать `shaderapidx9`, shaderlib/stdshaders/materialsystem и реальные transitive
+archives, сохраняя per-unit compile/link logs. Первой
 обязательной runtime проверкой станет настоящая SDL iOS drawable + graphics
 context/device/present с backend/API/renderer/size logs. Только после этого
 подключать Source AppSystems и `IMaterialSystem` к существующему EngineHost.
