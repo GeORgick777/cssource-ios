@@ -36,12 +36,24 @@ def classify(symbol: str) -> tuple[str, str, str]:
     for prefix, (source, component) in ENGINE_SYMBOLS.items():
         if symbol.startswith(prefix):
             return source, component, "VERIFIED"
-    if symbol.startswith(("__Z", "__cxa_", "__gxx_", "__Unwind", "___")):
+    if symbol.startswith((
+        "__cxa_",
+        "__gxx_",
+        "__Unwind",
+        "___",
+        "__ZSt",
+        "__ZNSt",
+        "__ZTISt",
+        "__ZTVSt",
+        "__ZTVN10__cxxabiv1",
+    )):
         return "Apple C/C++ runtime", "C/C++ runtime", "SYSTEM"
     if symbol.startswith(("_pthread", "pthread_")):
         return "Apple libSystem", "pthread", "SYSTEM"
     if symbol.startswith(("_malloc", "_calloc", "_free", "_realloc", "_mem", "_str", "_wcs", "_f", "_qsort", "_time", "_clock", "_get", "_stat", "_close", "_read", "_write", "_iconv", "_pow", "_atoi", "_atof", "_sscanf", "_sched")):
         return "Apple libSystem", "POSIX/system", "SYSTEM"
+    if symbol.startswith("__Z"):
+        return "C++ symbol; demangle raw nm output", "UNKNOWN engine/external", "UNKNOWN"
     return "unmapped; inspect raw nm output", "UNKNOWN external", "UNKNOWN"
 
 
