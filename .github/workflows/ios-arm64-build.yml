@@ -1,0 +1,110 @@
+name: iOS ARM64 proof
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/ios-arm64-build.yml"
+      - "ci/ios-arm64-proof/**"
+
+permissions:
+  contents: read
+
+jobs:
+  ios-arm64-proof:
+    runs-on: macos-14
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Capture Apple toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p build/ios-arm64-proof/logs
+          {
+            echo "runner=${RUNNER_OS} ${RUNNER_ARCH}"
+            echo "commit=$(git rev-parse HEAD)"
+            sw_vers
+            xcodebuild -version
+            xcodebuild -showsdks
+            xcrun --sdk iphoneos --show-sdk-version
+            xcrun --sdk iphoneos --show-sdk-path
+            xcrun --find clang++
+            xcrun --find libtool
+            xcrun --find lipo
+          } 2>&1 | tee build/ios-arm64-proof/logs/toolchain.txt
+
+      - name: Compile generic device ARM64 static proof
+        shell: bash
+        run: |
+          set -euxo pipefail
+          SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export SDKROOT
+          UPSTREAM_URL="https://github.com/IHateNumber3/source-engine-ios-render-build.git"
+          UPSTREAM_SHA="efda7d36c57215bcb0f1e676341e77c448b91a90"
+          UPSTREAM_DIR="$GITHUB_WORKSPACE/build/source-engine-ios-render-build"
+          git clone --filter=blob:none --no-checkout "$UPSTREAM_URL" "$UPSTREAM_DIR"
+          git -C "$UPSTREAM_DIR" fetch --depth 1 origin "$UPSTREAM_SHA"
+          git -C "$UPSTREAM_DIR" checkout --detach "$UPSTREAM_SHA"
+          test "$(git -C "$UPSTREAM_DIR" rev-parse HEAD)" = "$UPSTREAM_SHA"
+          test -s "$UPSTREAM_DIR/tier1/checksum_crc.cpp"
+          test -s "$UPSTREAM_DIR/public/tier1/checksum_crc.h"
+          test -s "$UPSTREAM_DIR/public/tier0/basetypes.h"
+          mkdir -p build/ios-arm64-proof/objects
+          xcrun --sdk iphoneos clang++ \
+            -target arm64-apple-ios \
+            -isysroot "$SDKROOT" \
+            -miphoneos-version-min=15.0 \
+            -std=c++17 -Wall -Wextra \
+            -DAPPLE=1 -DIOS=1 -D_IOS=1 \
+            -DPOSIX=1 -D_POSIX=1 -DPLATFORM_POSIX=1 -DGNUC \
+            -DNO_MALLOC_OVERRIDE -DNDEBUG \
+            -I"$UPSTREAM_DIR/public" \
+            -I"$UPSTREAM_DIR/public/tier0" \
+            -I"$UPSTREAM_DIR/public/tier1" \
+            -I"$UPSTREAM_DIR/common" \
+            -I"$UPSTREAM_DIR/tier1" \
+            -I"$UPSTREAM_DIR/tier0" \
+            -I"$UPSTREAM_DIR/external/vpc/public" \
+            -c "$UPSTREAM_DIR/tier1/checksum_crc.cpp" \
+            -o build/ios-arm64-proof/objects/checksum_crc.o \
+            2>&1 | tee build/ios-arm64-proof/logs/compile.txt
+          xcrun --sdk iphoneos libtool -static \
+            build/ios-arm64-proof/objects/checksum_crc.o \
+            -o build/ios-arm64-proof/libsource-tier1-checksum.a \
+            2>&1 | tee build/ios-arm64-proof/logs/archive.txt
+          {
+            echo "upstream_url=$UPSTREAM_URL"
+            echo "upstream_sha=$UPSTREAM_SHA"
+            echo "source_file=tier1/checksum_crc.cpp"
+            echo "header_file=public/tier1/checksum_crc.h"
+          } | tee build/ios-arm64-proof/source-manifest.txt
+
+      - name: Package and verify ARM64 artifact
+        shell: bash
+        run: |
+          set -euxo pipefail
+          xcodebuild -create-xcframework \
+            -library build/ios-arm64-proof/libsource-tier1-checksum.a \
+            -output build/ios-arm64-proof/EngineProof.xcframework \
+            2>&1 | tee build/ios-arm64-proof/logs/xcodebuild.txt
+          {
+            file build/ios-arm64-proof/objects/checksum_crc.o
+            xcrun otool -arch arm64 -hv build/ios-arm64-proof/objects/checksum_crc.o
+            xcrun otool -arch arm64 -l build/ios-arm64-proof/objects/checksum_crc.o
+            xcrun lipo -info build/ios-arm64-proof/libsource-tier1-checksum.a
+            xcrun lipo -info build/ios-arm64-proof/EngineProof.xcframework/ios-arm64/libsource-tier1-checksum.a
+            xcrun nm -arch arm64 -g build/ios-arm64-proof/libsource-tier1-checksum.a
+            shasum -a 256 build/ios-arm64-proof/libsource-tier1-checksum.a
+          } 2>&1 | tee build/ios-arm64-proof/logs/verification.txt
+
+      - name: Upload proof and logs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-arm64-proof-${{ github.sha }}
+          path: build/ios-arm64-proof
+          if-no-files-found: error
+          retention-days: 14
