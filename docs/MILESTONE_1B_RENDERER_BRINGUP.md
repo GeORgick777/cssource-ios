@@ -3,12 +3,11 @@
 Дата проверки checkout/upstream: **2026-12-13**
 Общий статус: **IN PROGRESS**. Gate A статического аудита исходников пройден;
 ANGLE assets прошли macOS verification; SDL iPhoneOS+Simulator ARM64 static
-archives и XCFramework собраны. После удаления duplicate devshot helper и генерации
-заголовка compile прошёл дальше, затем выявил Portal-only методы и `g_pScriptVM`
-в `point_template.cpp`, отсутствующие в CS:S target, а также несовпадающий
-`GetEntityNameAsCStr()` API. Добавлен точечный guard и совместимый вызов
-`GetEntityName().ToCStr()`; требуется новый compile run. Graphics runtime,
-Source integration в app и First Source Render не запускались.
+archives и XCFramework собраны. Run `49007239589` успешно скомпилировал game/server
+units с Portal API guards, но final link остановился на `CBaseEntity::GetScriptDesc()`
+и `_g_pScriptVM` из `baseentity.cpp`. Это VScript architecture blocker для
+non-Portal target; renderer runtime, Source integration в app и First Source Render
+не запускались.
 
 ## Фактическая графическая архитектура
 
@@ -83,24 +82,23 @@ UIApplication/event loop и не добавлялся конкурирующий
 |---|---|---|
 | M1B-A Dependency/source audit | **VERIFIED** | audit tool подтвердил exact upstream и thirdparty SHA, manifests; runtime claims остаются false |
 | M1B-B0 ANGLE asset integrity | **VERIFIED (local)** | device+Simulator SHA совпали с GitHub release metadata; archive contents inspected; Mach-O ждёт macOS |
-| M1B-B dependency build/link | **SDL VERIFIED; SOURCE COMPILE BLOCKED** | run `49006014146` прошёл duplicate-helper исправление, но обнаружил Portal-only API references в `point_template.cpp`; новые targeted guards добавлены к следующему run |
+| M1B-B dependency build/link | **SDL VERIFIED; SOURCE LINK BLOCKED** | run `49007239589` прошёл Source compilation и остановился на двух VScript symbols из `baseentity.cpp` |
 | M1B-C context/device/surface/present | **NOT STARTED** | app runtime graphics context/device/surface/present ещё не создавались |
 | M1B-D Material System Source integration | **NOT STARTED** | `EngineHost` регистрирует только CVar/filesystem, engine/material systems отсутствуют |
 | M1B-E First Source Render | **NOT VERIFIED** | нет Source render operations/present evidence |
 
-Новых upstream source patches нет. В CI применяется только узкая, воспроизводимая
-waf manifest adaptation к временному pinned checkout: удаляется отсутствующая
-безусловная `vscript` project entry для текущего `hl2` target, при этом две
-conditional Portal/Portal 2 entries остаются. Static patch logic проверен на
-копии pinned `wscript`. Run `49004973012` прошёл `point_template.cpp` с generated
-`game/server/spawn_helper_nut.h`, затем остановился на duplicate helper в
-`point_devshot_camera.cpp`. `ci/phase3-ios/patch_devshot_local_player.py` удаляет
-только локальное повторное определение. Run `49006014146` прошёл этот patch и
-выявил Portal-only `point_template.cpp` methods и устаревший entity-name accessor;
-`ci/phase3-ios/patch_point_template_portal_apis.py` условно компилирует Portal
-script hooks и использует существующий `CGlobalSymbol::ToCStr()` для нового
-target. Archive/link gates ещё не подтверждены. Graphics runtime и screenshots
-не подтверждены.
+В CI применяется воспроизводимая waf manifest adaptation к временному pinned
+checkout: удаляется отсутствующая безусловная `vscript` project entry для текущего
+`hl2` target; conditional Portal/Portal 2 entries остаются. Run `49007239589`
+подтвердил, что generated `spawn_helper_nut.h`, duplicate-helper correction и
+`point_template.cpp` API guards позволяют пройти compilation. Link сообщает
+`CBaseEntity::GetScriptDesc()` и `_g_pScriptVM` в `baseentity.cpp`. Добавлен
+`ci/phase3-ios/patch_non_portal_vscript.py`: он compile-time исключает Portal
+VScript entity members/methods и соответствующие point-template/sceneentity call
+sites для non-Portal target, сохраняя Portal implementation под `PORTAL2`.
+Три локальных regression tests проверяют guarded symbols и обычный entity spawn
+path; linker retry ещё не выполнен.
+Archive/link/runtime и screenshots не подтверждены.
 
 ## Матрица используемых Source interfaces
 

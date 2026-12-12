@@ -9,13 +9,13 @@
 | Gate | Статус | Доказательство |
 |---|---|---|
 | M1B-A Backend audit | **VERIFIED (source audit)** | точные upstream и thirdparty SHAs, call graph, manifests и SDL inputs локально проверены |
-| M1B-B ARM64 dependency build и linking | **BLOCKED AT SOURCE COMPILE** | run `49006014146` прошёл duplicate devshot helper correction; следующая ошибка выявила Portal-only `g_pScriptVM`, `MarkNeedsNamePurge`, `ToHScript` и старый entity-name accessor в `point_template.cpp`; добавлен targeted Portal guard/API compatibility patch для retry |
+| M1B-B ARM64 dependency build и linking | **BLOCKED AT SOURCE LINK** | run `49007239589` прошёл compilation после `point_template.cpp` guards; linker сообщает `CBaseEntity::GetScriptDesc()` и `_g_pScriptVM` из `baseentity.cpp`. Текущий `hl2` target исключает Portal VScript manager/module |
 | M1B-C context/device/surface/present | **NOT RUN** | нет macOS build artifact/runtime или доступного Simulator в этой среде |
 | M1B-D Material System integration | **NOT RUN** | текущий `EngineHost` не содержит upstream graphics AppSystem graph; полный engine build/runtime gate ещё не запущен |
 | M1B-E First Source Renderer Frame | **NOT VERIFIED** | Source render operations/present/screenshot отсутствуют |
 | Phase 0–3 regression | **PHASE 3 VERIFIED** | run `49002327885` на текущем опубликованном SHA успешно прошёл прежние bootstrap regression gates; это не renderer proof |
 | Git UTF-8 validation | **VERIFIED** | Phase 0 run `49002299103` прошёл metadata audit и commit message validation на текущем SHA |
-| Remote macOS workflow | **DEPENDENCY GATES VERIFIED; SOURCE COMPILE BLOCKED** | run `49006014146`: dependency gates pass; compile after duplicate-helper fix reports Portal-only `point_template.cpp` APIs absent in the CS:S target |
+| Remote macOS workflow | **DEPENDENCY GATES VERIFIED; SOURCE LINK BLOCKED** | run `49007239589`: exact sources, ANGLE assets, SDL device+Simulator gates and Source compile passed; final app link fails on VScript symbols from `baseentity.cpp` |
 
 ## B. Реализованные изменения
 
@@ -36,6 +36,15 @@
 - `ci/phase3-ios/patch_point_template_portal_apis.py` ограничивает Portal-only
   script hooks/name-purge API макросом `PORTAL2` и заменяет устаревший
   `GetEntityNameAsCStr()` на имеющийся `GetEntityName().ToCStr()`.
+- `ci/phase3-ios/patch_non_portal_vscript.py` условно исключает VScript-only entity
+  members/methods и связанные `point_template`/`sceneentity` call sites для
+  non-Portal target; Portal implementation остаётся под `PORTAL2`. Проверка
+  трансформации на копии pinned sources проходит; удалённый linker run ещё не
+  выполнен.
+- VScript linker blocker не исправлялся фиктивными `g_pScriptVM`/script descriptor
+  definitions. Upstream iOS workflow восстанавливает VScript runtime вместе с
+  Portal/Portal 2 game-specific manager; текущий `hl2` target удаляет недостающую
+  waf project entry и не включает такой manager.
 - `ci/phase3-ios/patch_devshot_local_player.py` убирает локальный duplicate
   `UTIL_GetLocalPlayerOrListenServerHost`; `point_devshot_camera.cpp` использует
   уже объявленную inline реализацию из `game/server/util.h`.
@@ -58,9 +67,9 @@
 
 Удалённый macOS runner выполнил Xcode 16.4 builds для SDL iPhoneOS и Simulator
 ARM64, проверил architectures через `lipo` и собрал SDL2 XCFramework. Pinned
-Source configure прошёл; run `49006014146` прошёл `point_template.cpp` compilation
-до ошибок Portal-only APIs (`g_pScriptVM`, `MarkNeedsNamePurge`, `ToHScript`) и
-устаревшего `GetEntityNameAsCStr()`. Targeted compatibility patch добавлен.
+Source configure и compilation прошли; run `49007239589` остановился на final
+link: `CBaseEntity::GetScriptDesc()` и `_g_pScriptVM`, referenced from
+`baseentity.cpp`. ANGLE/SDL gates succeeded, app/archive/link gate не прошёл.
 
 | Компонент | Pin/version | Источник/license | Build result |
 |---|---|---|---|
@@ -68,8 +77,8 @@ Source configure прошёл; run `49006014146` прошёл `point_template.cp
 | ToGLes | pinned Source SHA `efda7d36c57215bcb0f1e676341e77c448b91a90` | `togles/linuxwin`, `TOGL CODE LICENSE` MIT terms, Valve 2011–2014 notice | compile/archive/link не выполнялись |
 | ANGLE device | `chromium-7151_rev1` | `kivy/angle-builder`, archive LICENSE | asset SHA `d2f50d8a0e1678a121bd76dcef42de1b7c2dd7c91cf18736345790d28ce13564` совпал; archive framework metadata inspected |
 | ANGLE Simulator | тот же tag | тот же upstream release/license | asset SHA `dc9ea8ca2d2db99d374085bc30895f421553f75dbfe98cb0eb518b562320d29b` совпал |
-| Material System | pinned Source revision | Source headers/source tree | engine compile начат, но полный target compile/archive/link не завершён; run `49002314733` блокирован на game/server C++ |
-| `shaderapidx9` | pinned Source revision | Source tree, `DX_TO_GL_ABSTRACTION` route | build включал renderer/AppSystems target, но compile/archive/link gate не прошёл; run `49002314733` остановлен на game/server C++ |
+| Material System | pinned Source revision | Source headers/source tree | engine compile/link дошёл до финального приложения, но run `49007239589` остановлен на VScript symbols в game/server |
+| `shaderapidx9` | pinned Source revision | Source tree, `DX_TO_GL_ABSTRACTION` route | compile units дошли до финального приложения; link gate не прошёл на VScript symbols из `baseentity.cpp` в run `49007239589` |
 
 ANGLE framework Info.plist указывает minimum iOS 16.0 и SDK iOS 17.5; upstream
 engine compiler flags и SDL framework объявляют iOS 12.0. Apple `lipo`/`otool`,
@@ -135,11 +144,11 @@ Source render-operation markers. Последний успешный Phase 3 Sim
 
 ## I. Следующий этап
 
-1. Опубликовать и запустить точечный `point_template.cpp` compatibility patch;
-   разбирать первую фактическую ошибку следующего compile run.
+1. Compile-time exclusion patch добавлен и покрыт regression tests; подтвердить
+   его на macOS link. Не добавлять linker-only null/fake definitions.
 2. Проверить Source target artifacts и ANGLE Mach-O/platform/deployment
    compatibility по macOS logs.
-3. На macOS собрать upstream device target и отдельный SDL/ANGLE Simulator linker
+3. На macOS собрать отдельный SDL/ANGLE Simulator linker
    probe. Полный engine linker failures оформлять по фактическим undefined symbols.
 4. После сборки добавить runtime invocation в существующий UIKit host/Phase 3
    app lifecycle и запускать Simulator с `simctl ... -j`, сохранять unified logs и
