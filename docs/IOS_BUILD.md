@@ -109,6 +109,26 @@ An object file is not an executable, an application, or a complete Source
 Engine. A static archive is not an installable iOS product. These distinctions
 are retained in the Phase 1 report.
 
+## Phase 3 Engine Core bootstrap and UIKit app
+
+The reproducible Phase 3 entry point is:
+
+```text
+.github/workflows/ios-phase3-bootstrap.yml
+```
+
+It fetches the same pinned upstream source, builds the real appframework,
+filesystem_stdio, vpklib and tier2 boundary with
+`ci/phase3-ios/build_engine_core.sh`, links
+`engine-core-bootstrap-probe` with `ci/phase3-ios/link_bootstrap.sh`, and then
+builds the unsigned UIKit target in `ios/CSSourceIOS.xcodeproj`.
+
+The Phase 3 probe uses the upstream `CAppSystemGroup` lifecycle and the real
+filesystem/CVar interfaces. The app target is an ARM64 build gate only; it does
+not imply simulator execution, signing, physical-device launch, renderer, audio
+or gameplay support. Those statuses are recorded separately in
+`docs/PHASE_3_RESULTS.md`.
+
 ## Signing boundaries
 
 Compilation of an object file, static archive and unsigned framework does not

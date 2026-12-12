@@ -60,3 +60,24 @@ translation units, три ARM64 archives и `Mach-O arm64` Engine Core link prob
 содержит только Apple runtime, POSIX, pthread и libc++ symbols. Это подтверждает
 выбранную compile/archive/link boundary, но не runtime, signing, device launch
 или gameplay.
+
+## Phase 3 Engine Core bootstrap status
+
+| Component | Status | Evidence / next gate |
+|---|---|---|
+| `appframework/AppSystemGroup.cpp` | **BUILDABLE** | Remote CI evidence required: `ci/phase3-ios/build_engine_core.sh` |
+| `appframework/posixapp.cpp` | **BUILDABLE** | Remote CI evidence required: POSIX AppMain boundary |
+| `public/filesystem_init.cpp` | **BUILDABLE** | Remote CI evidence required: `FileSystem_SetBasePaths`, iOS path branches |
+| `filesystem_stdio` selected units | **BUILDABLE** | Remote CI evidence required: upstream `filesystem/wscript` subset |
+| `vpklib` selected units | **BUILDABLE** | Remote CI evidence required: packed-store dependency |
+| `tier2/defaultfilesystem.cpp` | **BUILDABLE** | Remote CI evidence required: archived for next subsystem edge |
+| `tier2/tier2.cpp` | **BUILDABLE** | Remote CI evidence required: material/input/network dependencies remain |
+| Static AppSystem bootstrap probe | **BUILDABLE** | Remote CI evidence required: `ci/phase3-ios/link_bootstrap.sh` |
+| UIKit host application | **BUILDABLE** | Remote CI evidence required: `ios/CSSourceIOS.xcodeproj`; unsigned target |
+| Simulator runtime | **NOT STARTED** | requires simulator install/log evidence |
+| Physical device runtime | **BLOCKED** | signing, provisioning and device unavailable |
+| renderer / audio / input | **NEEDS_IOS_ADAPTATION** | separate subsystem integration gates |
+| full `engine/` | **BUILDABLE** | first compile output defines next source set |
+
+Implementation and current unverified state are recorded in
+`docs/PHASE_3_RESULTS.md`.
