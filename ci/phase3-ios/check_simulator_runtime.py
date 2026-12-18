@@ -8,14 +8,15 @@ those files and decides whether the run passed; it never runs the engine itself.
 
 The gate has no game content, so it checks what the engine must do *before* it
 needs any. Every marker comes from the pinned sources, from
-``patch_ios_angle_bundle_load.py`` or from ``patch_ios_unattended.py``:
+``patch_ios_angle_bundle_load.py``, ``patch_ios_skip_reexec.py`` or from
+``patch_ios_unattended.py``:
 
 bundle      hl2_launcher was built for the iOS Simulator platform.
 boot        launcher_main/main.cpp and launcher/launcher.cpp wrote the
             Documents/boot_diag.log markers of the last start up to ``DebugLogger
-            initialized``: the launcher stub started unattended, liblauncher.dylib
-            loaded, every AppSystem dylib of CSourceAppSystemGroup::Create() loaded
-            and SetShaderAPI() returned.
+            initialized``: the launcher stub stayed in its own process (no re-exec),
+            started unattended, liblauncher.dylib loaded, every AppSystem dylib of
+            CSourceAppSystemGroup::Create() loaded and SetShaderAPI() returned.
 angle       CSDLMgr::Init() loaded both embedded ANGLE frameworks, created the
             hidden 1280x720 window, the EGL display, context and window surface on
             the Metal layer, resolved the GL entry points and returned from its
@@ -55,6 +56,8 @@ from pathlib import Path
 SIMULATOR_PLATFORM = "IOSSIMULATOR"
 MAIN_ENTRY = "--- main() entered"
 LAUNCH_DIALOG = "Calling IOS_LaunchDialog()"
+# launcher_main/main.cpp after patch_ios_skip_reexec.py; the pinned file calls execve() here.
+SKIP_REEXEC = "re-exec skipped on iOS"
 
 # Markers the pinned sources write through BootDiag()/BOOTDIAG2() into
 # Documents/boot_diag.log, in the order main.cpp and launcher.cpp emit them. The second
@@ -62,6 +65,7 @@ LAUNCH_DIALOG = "Calling IOS_LaunchDialog()"
 # be null.
 BOOT_MARKERS: tuple[tuple[str, str | None], ...] = (
     (MAIN_ENTRY, None),
+    (SKIP_REEXEC, None),
     (LAUNCH_DIALOG, None),
     ("IOS_LaunchDialog() returned", None),
     ('dlopen("', None),
@@ -81,8 +85,11 @@ BOOT_MARKERS: tuple[tuple[str, str | None], ...] = (
     ("CSourceAppSystemGroup::PreInit() entered", None),
     ("DebugLogger initialized", None),
 )
-# boot_diag.log lines that mean the run stopped early, wherever they appear.
+# boot_diag.log lines that mean the run stopped early, wherever they appear. The first one
+# belongs to the pinned launcher stub, which re-execs itself before it prepares the
+# environment of the engine; run 50354278638 ended there (see patch_ios_skip_reexec.py).
 BOOT_FAILURES = (
+    "About to call execve() to re-exec",
     "Failed to load the launcher",
     "Failed to resolve LauncherMain entry point",
     "AddSystems() returned false",
@@ -256,8 +263,9 @@ def ordered_markers(text: str, markers: tuple[tuple[str, str | None], ...]) -> l
 def last_run(boot_diag: str) -> str:
     """Return the part of the appended boot_diag.log that belongs to the last start.
 
-    BootDiag()/BootDiag2() open the file in append mode, and main() writes its entry a
-    second time when its execve() succeeds. Walk back from the last ``--- main() entered``
+    BootDiag()/BootDiag2() open the file in append mode, and the pinned main() writes its entry a
+    second time when its execve() succeeds (the iOS build no longer re-execs:
+    patch_ios_skip_reexec.py). Walk back from the last ``--- main() entered``
     while the text between two entries holds no ``Calling IOS_LaunchDialog()``: those
     entries belong to one start (re-exec), the entry before them to an older run.
     """

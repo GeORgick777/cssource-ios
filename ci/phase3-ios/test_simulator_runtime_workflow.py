@@ -60,7 +60,10 @@ COMMON = (
 )
 # They read the device form of appframework/sdlmgr.cpp, build-deps.sh and package-ipa.sh.
 AUDITS = ("ci/phase3-ios/audit_renderer_backend.py", "ci/phase3-ios/audit_togles_surface.py")
+# The transformations both iOS builds get after the audits.
 BUNDLE_LOAD = "ci/phase3-ios/patch_ios_angle_bundle_load.py"
+SKIP_REEXEC = "ci/phase3-ios/patch_ios_skip_reexec.py"
+# The transformations only the Simulator build gets.
 UNATTENDED = "ci/phase3-ios/patch_ios_unattended.py"
 RETARGET = "ci/phase3-ios/patch_ios_simulator.py"
 # Evidence files named by the lifecycle script, by the gate input that reads them.
@@ -151,8 +154,8 @@ class SimulatorRuntimeWorkflowTest(unittest.TestCase):
     def test_both_jobs_run_the_same_patch_sequence(self) -> None:
         device = scripts(step(self.device, FETCH_STEP))
         simulator = scripts(step(self.simulator, FETCH_STEP))
-        self.assertEqual(device, [*COMMON, *AUDITS, BUNDLE_LOAD])
-        self.assertEqual(simulator, [*COMMON, *AUDITS, BUNDLE_LOAD, UNATTENDED, RETARGET])
+        self.assertEqual(device, [*COMMON, *AUDITS, BUNDLE_LOAD, SKIP_REEXEC])
+        self.assertEqual(simulator, [*COMMON, *AUDITS, BUNDLE_LOAD, SKIP_REEXEC, UNATTENDED, RETARGET])
         # Every script of the sequence exists in the project tree.
         for path in simulator:
             with self.subTest(script=path):
