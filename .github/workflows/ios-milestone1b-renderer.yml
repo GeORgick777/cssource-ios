@@ -16,9 +16,10 @@ on:
       simulator:
         description: >-
           After the device build, also build the engine for the iOS Simulator and
-          start it there once without game content (the launch alert is skipped by
-          patch_ios_unattended.py). This is runtime gate M1B-C; it adds about 30
-          minutes and a second macOS job.
+          start it there twice: without game content, and with a minimal gameinfo.txt
+          of the project in Documents/hl2 (the lifecycle profile). The launch alert is
+          skipped by patch_ios_unattended.py. These are the runtime gates M1B-C and M2;
+          they add about 40 minutes and a second macOS job.
         type: boolean
         default: false
   push:
@@ -111,6 +112,13 @@ jobs:
           # it, which FrontBoard of the Simulator never hands back to SDL_main
           # (run 50354278638) and the device sandbox is only expected to refuse.
           python3 ci/phase3-ios/patch_ios_skip_reexec.py "$upstream"
+          # The launcher stub ends the iOS process with the return value of LauncherMain():
+          # SDL keeps the process alive behind SDL_main, so a start that gave up would
+          # otherwise stay in memory as a process nothing can start again.
+          python3 ci/phase3-ios/patch_ios_exit_after_launcher.py "$upstream"
+          # Sys_Error(), Sys_Exit() and the launcher's Error() end the process with _exit(),
+          # which flushes nothing: their text is appended to Documents/boot_diag.log first.
+          python3 ci/phase3-ios/patch_ios_fatal_error_markers.py "$upstream"
 
       - name: Verify ANGLE release assets for device and Simulator
         shell: bash
@@ -210,14 +218,28 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Runtime gate M1B-C (opt-in, workflow_dispatch with simulator=true). The engine is
-  # built a second time, for the iOS Simulator, from the same pinned sources and the
-  # same patch sequence, and started once in a headless Simulator. Without game content
-  # the run can only get as far as the first gameinfo.txt requirement, so the gate
-  # checks everything the engine must do before that: the bundle is a Simulator build,
-  # the launcher stub starts unattended, every AppSystem library loads, the ANGLE
-  # frameworks load from the bundle, the hidden window, the EGL context and the first
-  # three swaps work, and the run ends in that Error() rather than in a crash.
+  # Runtime gates (opt-in, workflow_dispatch with simulator=true). The engine is built a
+  # second time, for the iOS Simulator, from the same pinned sources and the same patch
+  # sequence, and started twice in a headless Simulator:
+  #
+  #   content-free   no game content. The run can only get as far as the first gameinfo.txt
+  #                  requirement, so the gate checks everything the engine must do before
+  #                  that: the bundle is a Simulator build, the launcher stub starts
+  #                  unattended, every AppSystem library loads, the ANGLE frameworks load
+  #                  from the bundle, the hidden window, the EGL context and the first
+  #                  three swaps work, and the process ends by itself with the return
+  #                  values boot_diag.log names.
+  #   lifecycle      the same start with a minimal, original gameinfo.txt
+  #                  (ci/phase3-ios/fixtures/hl2/gameinfo.txt) in Documents/hl2 and
+  #                  -nomessagebox -nominidumps -profile on the command line, so that it
+  #                  goes past that requirement. The gate checks that the engine accepted
+  #                  the file (its "filesystem BaseDir:" line), that no gameinfo.txt
+  #                  message ended the start, and how the process ended: by itself behind
+  #                  a fatal error whose text stays in boot_diag.log, or behind a return
+  #                  of launchermain() that says the start failed.
+  #
+  # The lifecycle start runs whatever the content-free gate said; its evidence is kept
+  # apart in build/phase3/sim/runtime-lifecycle.
   simulator-runtime:
     name: Start the Simulator build in an iOS Simulator (dispatch with simulator=true)
     needs: renderer-build
@@ -294,12 +316,15 @@ jobs:
           python3 ci/phase3-ios/audit_togles_surface.py "$upstream" \
             --output "$sim/togles-call-surface.json" \
             | tee "$sim/logs/togles-call-surface.txt"
-          # ... then the transformations only the Simulator run adds. The audits read
-          # the device form of the files, so they run before every transformation.
-          # The retarget only touches the toolchain file, build-deps.sh,
-          # package-ipa.sh and Info.plist, none of which the other transformations edit.
+          # ... then the transformations both builds get, and the two only the Simulator
+          # build gets. The audits read the device form of the files, so they run before
+          # every transformation. The retarget only touches the toolchain file,
+          # build-deps.sh, package-ipa.sh and Info.plist, none of which the other
+          # transformations edit.
           python3 ci/phase3-ios/patch_ios_angle_bundle_load.py "$upstream"
           python3 ci/phase3-ios/patch_ios_skip_reexec.py "$upstream"
+          python3 ci/phase3-ios/patch_ios_exit_after_launcher.py "$upstream"
+          python3 ci/phase3-ios/patch_ios_fatal_error_markers.py "$upstream"
           python3 ci/phase3-ios/patch_ios_unattended.py "$upstream"
           python3 ci/phase3-ios/patch_ios_simulator.py "$upstream"
 
@@ -368,7 +393,7 @@ jobs:
           find "$sim" -type f -not -name SHA256SUMS.txt -print0 \
             | sort -z | xargs -0 shasum -a 256 > "$sim/reports/SHA256SUMS.txt"
 
-      - name: Start the engine in an iOS Simulator and collect the evidence
+      - name: Start the engine in an iOS Simulator without game content and collect the evidence
         shell: bash
         run: |
           set -euxo pipefail
@@ -377,7 +402,7 @@ jobs:
             build/source-engine-ios-render-build/Payload/SourceEngine.app \
             "$BUNDLE_ID"
 
-      - name: Evaluate the Simulator runtime gate
+      - name: Evaluate the content-free Simulator runtime gate
         if: ${{ always() }}
         shell: bash
         run: |
@@ -390,6 +415,7 @@ jobs:
           # kernel ended run 50319061312 at exec); that is a failed boot (exit 1). The
           # host log and the signature probe are evidence of such a kill and never gate.
           python3 ci/phase3-ios/check_simulator_runtime.py \
+            --profile content-free \
             --build-version "$runtime/build-version.txt" \
             --boot-diag "$runtime/boot_diag.log" \
             --console "$runtime/console.txt" \
@@ -398,8 +424,53 @@ jobs:
             --crash-reports "$runtime/crash-reports.txt" \
             --host-system-log "$runtime/host-system-log.txt" \
             --signature-probe "$runtime/signature-probe.txt" \
+            --run-record "$runtime/run.txt" \
             --output "$sim/reports/simulator-runtime-gate.json" \
             | tee "$sim/logs/simulator-runtime-gate.txt"
+
+      # The lifecycle start answers the next question whatever the content-free gate said,
+      # so it is not skipped by a failure above; only a cancelled job stops it.
+      - name: Start the engine in an iOS Simulator with the lifecycle gameinfo.txt and collect the evidence
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          # -nomessagebox and -nominidumps keep Sys_Error() from a message box and from
+          # the SIGTRAP of the minidump branch, so a fatal start ends in _exit() on its own.
+          # -profile starts COM_TimestampedLog(): timestamped.log of the working directory.
+          AUTOSTART_ARGS: "-gl_dump_strings -nomessagebox -nominidumps -profile"
+          WAIT_SECONDS: "360"
+          GAMEINFO_FILE: ci/phase3-ios/fixtures/hl2/gameinfo.txt
+        run: |
+          set -euxo pipefail
+          bash ci/phase3-ios/simulator_runtime.sh \
+            build/phase3/sim/runtime-lifecycle \
+            build/source-engine-ios-render-build/Payload/SourceEngine.app \
+            "$BUNDLE_ID"
+
+      - name: Evaluate the lifecycle Simulator runtime gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          sim=build/phase3/sim
+          runtime="$sim/runtime-lifecycle"
+          # The same evidence as the content-free gate, read with the lifecycle profile:
+          # whether the engine accepted the gameinfo.txt it was given and how the process
+          # ended. Exit 2 and a missing boot_diag.log mean what they mean above.
+          python3 ci/phase3-ios/check_simulator_runtime.py \
+            --profile lifecycle \
+            --build-version "$runtime/build-version.txt" \
+            --boot-diag "$runtime/boot_diag.log" \
+            --console "$runtime/console.txt" \
+            --system-log "$runtime/system-log.txt" \
+            --engine-log "$runtime/engine.log" \
+            --crash-reports "$runtime/crash-reports.txt" \
+            --host-system-log "$runtime/host-system-log.txt" \
+            --signature-probe "$runtime/signature-probe.txt" \
+            --run-record "$runtime/run.txt" \
+            --timestamped-log "$runtime/timestamped.log" \
+            --output "$sim/reports/simulator-lifecycle-gate.json" \
+            | tee "$sim/logs/simulator-lifecycle-gate.txt"
 
       - name: Upload Simulator build logs and runtime evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

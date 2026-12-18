@@ -2,20 +2,28 @@
 """Regression tests for the unattended-start source transformation and the gate markers.
 
 The tests export ``launcher_main/ios/Launchdiag.m``, ``appframework/sdlmgr.cpp``,
-``launcher_main/main.cpp``, ``launcher/launcher.cpp``, ``togles/linuxwin/glentrypoints.cpp``
-and ``public/filesystem_init.cpp`` from the pinned upstream commit, apply
-``patch_ios_unattended.py`` (and, for the marker check, ``patch_ios_angle_bundle_load.py``
-and ``patch_ios_skip_reexec.py``)
-to temporary copies and check that everything outside the inserted block is byte-identical.
-Objective-C semantics are not executed here: the ``simulator-runtime`` job of the renderer
-workflow compiles and runs the transformed file. The last tests tie the marker lists of
-``check_simulator_runtime.py`` to the pinned sources and to the inserted blocks, so a
-marker that the engine no longer prints is caught before a Simulator run is spent on it.
+``launcher_main/main.cpp``, ``launcher/launcher.cpp``, ``togles/linuxwin/glentrypoints.cpp``,
+``public/filesystem_init.cpp`` and the application framework sources behind the start of the
+engine (``appframework/posixapp.cpp``, ``appframework/AppSystemGroup.cpp``,
+``public/appframework/IAppSystemGroup.h``, ``public/appframework/AppFramework.h``,
+``public/appframework/IAppSystem.h``, ``public/filesystem_init.h``,
+``common/engine_launcher_api.h``, ``launcher/reslistgenerator.cpp``, ``tier0/dbg.cpp``) from the
+pinned upstream commit, and the UIKit message box of the vendored SDL (and the SDL headers and
+sources its block relies on) from the pinned ``thirdparty`` commit, apply
+``patch_ios_unattended.py`` (and, for the marker check, ``patch_ios_angle_bundle_load.py`` and
+``patch_ios_skip_reexec.py``) to temporary copies and check that everything outside the inserted
+blocks is byte-identical. Objective-C semantics are not executed here: the ``simulator-runtime``
+job of the renderer workflow compiles and runs the transformed files. The last tests tie the
+marker lists of ``check_simulator_runtime.py`` to the pinned sources and to the inserted blocks,
+so a marker that the engine no longer prints is caught before a Simulator run is spent on it,
+and follow the start of the engine far enough to tell a missing ``gameinfo.txt`` (a warning,
+the run returns -1) from an ``Error()`` (a message box, then ``_exit(1)``).
 """
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -39,6 +47,10 @@ GLENTRYPOINTS = "togles/linuxwin/glentrypoints.cpp"
 ALERT_ANCHOR = patch_ios_unattended.ALERT_ANCHOR
 AUTOSTART_BLOCK = patch_ios_unattended.AUTOSTART_BLOCK
 AUTOSTART_VARIABLE = patch_ios_unattended.AUTOSTART_VARIABLE
+SDL_MESSAGEBOX = patch_ios_unattended.SDL_MESSAGEBOX
+MESSAGEBOX_ANCHOR = patch_ios_unattended.MESSAGEBOX_ANCHOR
+MESSAGEBOX_BLOCK = patch_ios_unattended.MESSAGEBOX_BLOCK
+MESSAGEBOX_SKIP = patch_ios_unattended.MESSAGEBOX_SKIP
 HELPER_NAME = patch_ios_angle_bundle_load.HELPER_NAME
 
 # Gate markers with a substituted value, mapped to the fragments that produce them: the printf
@@ -92,11 +104,14 @@ THIRDPARTY = UPSTREAM / "thirdparty"
 def vendored(path: str) -> bytes:
     """A file of the ``thirdparty`` submodule, read straight from the pinned commit.
 
+    ``path`` is given either relative to the submodule or to the upstream source directory,
+    where the submodule is checked out as ``thirdparty/`` (the form the patch scripts use).
     The revision is part of every call on purpose: ``git show <path>`` without one prints the
     commit that last touched the file, and such a diff satisfies every ``assertIn`` below.
     """
+    relative = path.removeprefix("thirdparty/")
     return subprocess.run(
-        ["git", "-C", str(THIRDPARTY), "show", f"{PINNED_THIRDPARTY}:{path}"],
+        ["git", "-C", str(THIRDPARTY), "show", f"{PINNED_THIRDPARTY}:{relative}"],
         check=True,
         capture_output=True,
     ).stdout
@@ -114,6 +129,16 @@ def require_thirdparty() -> None:
     ).stdout.decode().strip()
     if head != PINNED_THIRDPARTY:
         raise RuntimeError(f"thirdparty checkout is at {head}, expected {PINNED_THIRDPARTY}")
+
+
+def function(source: bytes, signature: bytes) -> bytes:
+    """The definition that starts at ``signature``, up to and including its closing brace line.
+
+    Source files of the engine keep their braces at column zero for functions only, so the first
+    such brace behind the signature ends the definition.
+    """
+    start = source.index(signature)
+    return source[start : source.index(b"\n}\n", start) + len(b"\n}\n")]
 
 
 def without_comments(block: bytes) -> list[bytes]:
@@ -274,20 +299,43 @@ class UnattendedStartPatchTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "expected exactly one inserted block"):
                 patch_ios_unattended.patch_launchdiag(target)
 
-    def test_command_line_reports_the_file_once(self) -> None:
+    def test_command_line_reports_each_file_once(self) -> None:
+        # main() rewrites both files of the transformation and names each exactly once.
+        require_thirdparty()
         script = str(Path(patch_ios_unattended.__file__))
-        result = subprocess.run([sys.executable, script, str(self.root)], capture_output=True, text=True, encoding="utf-8")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), [f"{LAUNCHDIAG}: unattended start already present."])
+        messagebox_pristine = vendored(SDL_MESSAGEBOX)
+        messagebox_patched = messagebox_pristine.replace(MESSAGEBOX_ANCHOR, MESSAGEBOX_BLOCK + MESSAGEBOX_ANCHOR, 1)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            target = root / LAUNCHDIAG
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(self.pristine)
+            for relative, content in ((LAUNCHDIAG, self.pristine), (SDL_MESSAGEBOX, messagebox_pristine)):
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
             result = subprocess.run([sys.executable, script, str(root)], capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.splitlines(), [f"{LAUNCHDIAG}: IOS_AUTOSTART_ARGS starts the engine without the alert."])
-            self.assertEqual(target.read_bytes(), self.patched)
+            self.assertEqual(
+                result.stdout.splitlines(),
+                [
+                    f"{LAUNCHDIAG}: IOS_AUTOSTART_ARGS starts the engine without the alert.",
+                    f"{SDL_MESSAGEBOX}: message boxes are not shown during an unattended start.",
+                ],
+            )
+            self.assertEqual((root / LAUNCHDIAG).read_bytes(), self.patched)
+            self.assertEqual((root / SDL_MESSAGEBOX).read_bytes(), messagebox_patched)
+            rewritten = [(root / relative).read_bytes() for relative in (LAUNCHDIAG, SDL_MESSAGEBOX)]
+            result = subprocess.run([sys.executable, script, str(root)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                result.stdout.splitlines(),
+                [f"{LAUNCHDIAG}: unattended start already present.", f"{SDL_MESSAGEBOX}: message boxes are already skipped."],
+            )
+            self.assertEqual([(root / relative).read_bytes() for relative in (LAUNCHDIAG, SDL_MESSAGEBOX)], rewritten)
+        # A file the transformation does not find is an error, not a silent success ...
+        result = subprocess.run([sys.executable, script, str(self.root)], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr.strip(), f"ERROR: {self.root / SDL_MESSAGEBOX} not found")
+        # ... and so is a wrong number of arguments.
         for arguments in ([], [str(self.root), "extra"]):
             result = subprocess.run([sys.executable, script, *arguments], capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(result.returncode, 2)
@@ -297,6 +345,189 @@ class UnattendedStartPatchTest(unittest.TestCase):
         self.assertNotIn(b"\r", self.patched)
         self.assertNotIn(b"\r", AUTOSTART_BLOCK)
         self.assertEqual(len(self.patched), len(self.pristine) + len(AUTOSTART_BLOCK))
+
+
+class UnattendedMessageBoxPatchTest(unittest.TestCase):
+    """The message box of the vendored SDL is not shown during an unattended start.
+
+    ``patch_ios_unattended.patch_messagebox()`` inserts one guarded ``return`` at the top of
+    ``UIKit_ShowMessageBox()`` (``thirdparty/SDL-src``, at ``PINNED_THIRDPARTY``). Whether the
+    process really goes on past a box is not executed here; the facts the block rests on are:
+    both implementations of the box run the main run loop until a button is tapped,
+    ``SDL_getenv()`` reads the process environment on iOS, and ``SDL_ShowMessageBox()`` has no
+    further message system to try on iOS.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        require_thirdparty()
+        cls.pristine = vendored(SDL_MESSAGEBOX)
+        cls.patched = cls.pristine.replace(MESSAGEBOX_ANCHOR, MESSAGEBOX_BLOCK + MESSAGEBOX_ANCHOR, 1)
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.directory.cleanup)
+        cls.target = Path(cls.directory.name) / SDL_MESSAGEBOX
+        cls.target.parent.mkdir(parents=True)
+        cls.target.write_bytes(cls.pristine)
+        cls.changed = patch_ios_unattended.patch_messagebox(cls.target)
+
+    def test_file_is_rewritten_once(self) -> None:
+        self.assertTrue(self.changed)
+        self.assertEqual(self.target.read_bytes(), self.patched)
+        for new in (AUTOSTART_VARIABLE, b"SDL_getenv", b"unattended", MESSAGEBOX_SKIP):
+            self.assertNotIn(new, self.pristine)
+        self.assertNotIn(b"\r", self.pristine)
+        self.assertNotIn(b"\r", MESSAGEBOX_BLOCK)
+        self.assertEqual(len(self.patched), len(self.pristine) + len(MESSAGEBOX_BLOCK))
+
+    def test_block_is_the_first_statement_of_the_entry_point(self) -> None:
+        # The function begins with the autorelease pool; the block is inserted right inside it,
+        # in front of the first line that tries to show something.
+        pristine = self.pristine
+        self.assertEqual(pristine.count(MESSAGEBOX_ANCHOR), 1)
+        head = (
+            b"int\nUIKit_ShowMessageBox(const SDL_MessageBoxData *messageboxdata, int *buttonid)\n"
+            b"{\n    BOOL success = NO;\n\n    @autoreleasepool {\n"
+        )
+        self.assertEqual(pristine.count(head), 1)
+        index = pristine.index(MESSAGEBOX_ANCHOR)
+        self.assertEqual(pristine[pristine.index(head) : index], head)
+        self.assertEqual(self.target.read_bytes(), pristine[:index] + MESSAGEBOX_BLOCK + pristine[index:])
+
+    def test_block_returns_before_anything_is_shown(self) -> None:
+        # After its comment the block is one if() with a single return.
+        body = MESSAGEBOX_BLOCK[MESSAGEBOX_BLOCK.index(b"*/") + 2 :]
+        self.assertEqual(
+            body,
+            b'\n        if (SDL_getenv("IOS_AUTOSTART_ARGS")) {\n'
+            b'            return SDL_SetError("Message box not shown: unattended start.");\n'
+            b"        }\n\n",
+        )
+        self.assertEqual(MESSAGEBOX_BLOCK.count(b"{"), MESSAGEBOX_BLOCK.count(b"}"))
+        # No Objective-C message is sent and neither implementation is called.
+        self.assertNotIn(b"[", MESSAGEBOX_BLOCK)
+        self.assertNotIn(b"UIKit_WaitUntilMessageBoxClosed", MESSAGEBOX_BLOCK)
+        self.assertNotIn(b"_exit", MESSAGEBOX_BLOCK)
+        # The guard is the variable of the unattended start, read by the dialog patch.
+        self.assertIn(b'SDL_getenv("' + AUTOSTART_VARIABLE + b'")', MESSAGEBOX_BLOCK)
+        self.assertIn(b'getenv("' + AUTOSTART_VARIABLE + b'")', AUTOSTART_BLOCK)
+
+    def test_both_implementations_still_wait_for_a_tap(self) -> None:
+        # The entry point is the last function of the file and the block goes into it, so both
+        # implementations above stay byte-identical: an interactive start shows the same box.
+        # Each of them presents its alert and then ends in UIKit_WaitUntilMessageBoxClosed(),
+        # which runs the main run loop until the tap handler changes the index.
+        pristine = self.pristine
+        index = pristine.index(MESSAGEBOX_ANCHOR)
+        prefix = pristine[:index]
+        self.assertTrue(self.patched.startswith(prefix))
+        self.assertTrue(self.patched.endswith(pristine[index:]))
+        wait = b"    UIKit_WaitUntilMessageBoxClosed(messageboxdata, &clickedindex);\n"
+        self.assertEqual(prefix.count(wait), 2)
+        self.assertEqual(pristine.count(wait), 2)
+        # UIAlertController ...
+        self.assertIn(
+            b"    [window.rootViewController presentViewController:alert animated:YES completion:nil];\n" + wait,
+            prefix,
+        )
+        # ... and, behind the deployment target guard, UIAlertView: the same two steps.
+        self.assertIn(b"#if __IPHONE_OS_VERSION_MIN_REQUIRED < 80000\n", prefix[: prefix.index(b"    [alert show];\n")])
+        self.assertIn(b"    [alert show];\n\n" + wait, prefix)
+        # The wait itself is the main run loop, left only when the index differs from its
+        # initial value ...
+        closed = function(pristine, b"UIKit_WaitUntilMessageBoxClosed(const SDL_MessageBoxData *messageboxdata, int *clickedindex)\n")
+        self.assertIn(b"    *clickedindex = messageboxdata->numbuttons;\n", closed)
+        loop = (
+            b"        while ((*clickedindex) == messageboxdata->numbuttons) {\n"
+            b"            [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate distantFuture]];\n"
+            b"        }\n"
+        )
+        self.assertEqual(pristine.count(loop), 1)
+        self.assertIn(loop, closed)
+        self.assertLess(closed.index(b"    *clickedindex = messageboxdata->numbuttons;\n"), closed.index(loop))
+        # ... and the only assignment that does so is the body of the tap handler.
+        handler = b"                                handler:^(UIAlertAction *action) {\n"
+        tapped = b"                                    clickedindex = (int)(sdlButton - messageboxdata->buttons);\n"
+        self.assertEqual(pristine.count(tapped), 1)
+        at = pristine.index(tapped)
+        self.assertEqual(pristine[at - len(handler) : at], handler)
+        self.assertTrue(pristine[at + len(tapped) :].startswith(b"                                }];\n"))
+
+    def test_everything_the_block_uses_is_declared_for_this_file(self) -> None:
+        # The file includes SDL.h; SDL_stdinc.h declares SDL_getenv() and SDL_error.h
+        # SDL_SetError(), and SDL.h includes both. SDL_SetError() returns int, the return type
+        # of UIKit_ShowMessageBox().
+        self.assertIn(b'#include "SDL.h"\n', self.pristine)
+        stdinc = vendored("SDL-src/include/SDL_stdinc.h")
+        error = vendored("SDL-src/include/SDL_error.h")
+        header = vendored("SDL-src/include/SDL.h")
+        self.assertIn(b"extern DECLSPEC char *SDLCALL SDL_getenv(const char *name);\n", stdinc)
+        self.assertIn(
+            b"extern DECLSPEC int SDLCALL SDL_SetError(SDL_PRINTF_FORMAT_STRING const char *fmt, ...) SDL_PRINTF_VARARG_FUNC(1);\n",
+            error,
+        )
+        self.assertLess(header.index(b'#include "SDL_stdinc.h"\n'), header.index(b'#include "SDL_error.h"\n'))
+        self.assertIn(b"int\nUIKit_ShowMessageBox(const SDL_MessageBoxData *messageboxdata, int *buttonid)\n{\n", self.pristine)
+
+    def test_sdl_getenv_reads_the_process_environment_on_ios(self) -> None:
+        config = vendored("SDL-src/include/SDL_config_iphoneos.h")
+        source = vendored("SDL-src/src/stdlib/SDL_getenv.c")
+        self.assertIn(b"#define HAVE_GETENV 1\n", config)
+        start = source.index(b"#if defined(HAVE_GETENV)\nchar *\nSDL_getenv(const char *name)\n")
+        body = source[start:]
+        body = body[: body.index(b"#elif defined(__WIN32__)\n")]
+        self.assertIn(b"    return getenv(name);\n", body)
+
+    def test_the_caller_goes_on_as_after_a_box_no_driver_could_show(self) -> None:
+        # The UIKit driver sets no ShowMessageBox of its own, so SDL_ShowMessageBox() reaches
+        # UIKit_ShowMessageBox() through its fallback for the UIKit window type ...
+        video = vendored("SDL-src/src/video/SDL_video.c")
+        config = vendored("SDL-src/include/SDL_config_iphoneos.h")
+        self.assertNotIn(b"ShowMessageBox", vendored("SDL-src/src/video/uikit/SDL_uikitvideo.m"))
+        self.assertNotIn(b"ShowMessageBox", vendored("SDL-src/src/video/dummy/SDL_nullvideo.c"))
+        function = video[video.index(b"SDL_ShowMessageBox(const SDL_MessageBoxData *messageboxdata, int *buttonid)\n") :]
+        driver = function.index(b"        retval = _this->ShowMessageBox(_this, messageboxdata, buttonid);\n")
+        uikit = (
+            b"        SDL_MessageboxValidForDriver(messageboxdata, SDL_SYSWM_UIKIT) &&\n"
+            b"        UIKit_ShowMessageBox(messageboxdata, buttonid) == 0) {\n"
+            b"        retval = 0;\n"
+        )
+        fallback = function.index(uikit)
+        self.assertLess(driver, fallback)
+        self.assertIn(b"#if SDL_VIDEO_DRIVER_UIKIT\n", function[:fallback])
+        # ... and every fallback behind it is guarded by a video driver the iOS configuration
+        # does not build, so -1 stays -1 and the function ends in its own error.
+        rest = function[fallback + len(uikit) : function.index(b'        SDL_SetError("No message system available");\n')]
+        guards = re.findall(rb"#if (SDL_VIDEO_DRIVER_[A-Z0-9_]+)\n", rest)
+        self.assertEqual(guards, [b"SDL_VIDEO_DRIVER_X11", b"SDL_VIDEO_DRIVER_WAYLAND", b"SDL_VIDEO_DRIVER_HAIKU", b"SDL_VIDEO_DRIVER_OS2", b"SDL_VIDEO_DRIVER_VITA"])
+        built = re.findall(rb"#define (SDL_VIDEO_DRIVER_[A-Z0-9_]+)\s+1\n", config)
+        self.assertEqual(built, [b"SDL_VIDEO_DRIVER_UIKIT", b"SDL_VIDEO_DRIVER_DUMMY"])
+        # A box that no driver showed returns -1; the engine does not look at the result.
+        end = function[function.index(b'        SDL_SetError("No message system available");\n') :]
+        self.assertIn(b"\n    return retval;\n}\n", end)
+
+    def test_transformation_is_idempotent(self) -> None:
+        self.assertFalse(patch_ios_unattended.patch_messagebox(self.target))
+        self.assertEqual(self.target.read_bytes(), self.patched)
+
+    def test_changed_anchor_fails_loudly(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "box.m"
+            # The anchor appears twice: refuse instead of picking one.
+            target.write_bytes(self.pristine + MESSAGEBOX_ANCHOR)
+            with self.assertRaisesRegex(RuntimeError, "expected exactly one anchor"):
+                patch_ios_unattended.patch_messagebox(target)
+            # The anchor is gone: refuse.
+            target.write_bytes(self.pristine.replace(MESSAGEBOX_ANCHOR, b"        success = NO;\n"))
+            with self.assertRaisesRegex(RuntimeError, "expected exactly one anchor"):
+                patch_ios_unattended.patch_messagebox(target)
+            # The marker is present but the block around it differs: refuse too.
+            target.write_bytes(self.pristine + MESSAGEBOX_BLOCK.replace(b"SDL_SetError", b"other"))
+            with self.assertRaisesRegex(RuntimeError, "expected exactly one inserted block"):
+                patch_ios_unattended.patch_messagebox(target)
+            # No file at all: refuse before anything is read.
+            target.unlink()
+            with self.assertRaisesRegex(RuntimeError, "not found"):
+                patch_ios_unattended.patch_messagebox(target)
 
 
 class GateMarkerSourceTest(unittest.TestCase):
@@ -326,6 +557,14 @@ class GateMarkerSourceTest(unittest.TestCase):
             assert cls.patched_sdlmgr.count(original) == 1 and marker not in cls.patched_sdlmgr
             cls.patched_sdlmgr = cls.patched_sdlmgr.replace(original, replacement, 1)
         cls.filesystem_init = pinned("show", "HEAD:public/filesystem_init.cpp")
+        cls.filesystem_h = pinned("show", "HEAD:public/filesystem_init.h")
+        cls.posix_app = pinned("show", "HEAD:appframework/posixapp.cpp")
+        cls.app_system_group = pinned("show", "HEAD:appframework/AppSystemGroup.cpp")
+        cls.iappsystem_group = pinned("show", "HEAD:public/appframework/IAppSystemGroup.h")
+        cls.framework_h = pinned("show", "HEAD:public/appframework/AppFramework.h")
+        cls.launcher_api = pinned("show", "HEAD:common/engine_launcher_api.h")
+        cls.iappsystem = pinned("show", "HEAD:public/appframework/IAppSystem.h")
+        cls.reslist = pinned("show", "HEAD:launcher/reslistgenerator.cpp")
         cls.dbg = pinned("show", "HEAD:tier0/dbg.cpp")
         cls.wscript = pinned("show", "HEAD:wscript")
         cls.package = pinned("show", "HEAD:scripts/ios/package-ipa.sh")
@@ -460,25 +699,127 @@ class GateMarkerSourceTest(unittest.TestCase):
             "Setup file 'gameinfo.txt' doesn't exist in subdirectory 'hl2'",
         ):
             self.assertIsNone(pattern.search(message), message)
-        # Both are raised with bRunVConfig = true; the next test shows what that does to the process.
+        # Both are raised with bRunVConfig = true; the next test shows what that does in the
+        # error mode the launcher selects.
         self.assertIn(b"SetupFileSystemError( true, FS_MISSING_GAMEINFO_FILE, \"Setup file '%s' doesn't exist in subdirectory '%s'.", self.filesystem_init)
         self.assertIn(b'return SetupFileSystemError( true, FS_MISSING_GAMEINFO_FILE, "%s is missing.", gameinfoFilename );', self.filesystem_init)
 
-    def test_error_reaches_stderr_and_the_log_before_a_message_box_holds_the_process(self) -> None:
-        # The lifecycle stops waiting at the terminal message and terminates the process itself
-        # because Error() does not end it in an unattended Simulator: the text leaves the process
-        # first, then SDL shows an alert and runs the main run loop until somebody taps a button.
-        # filesystem_init starts in FS_ERRORMODE_VCONFIG, the launcher never changes the mode, and
-        # the mode reports through Warning() and Error().
+    def test_missing_gameinfo_is_a_warning_and_the_start_returns_through_the_caller(self) -> None:
+        # A missing gameinfo.txt does not end the process: the run returns -1 and LauncherMain()
+        # returns 0, so what ends the process is the exit of the stub (patch_ios_exit_after_launcher.py).
+        # SetupFileSystemError() always warns; vconfig and Error() depend on the error mode ...
         self.assertIn(b"static FSErrorMode_t g_FileSystemErrorMode = FS_ERRORMODE_VCONFIG;\n", self.filesystem_init)
-        self.assertNotIn(b"FileSystem_SetErrorMode", self.launcher)
-        setup = self.filesystem_init[self.filesystem_init.index(b"FSReturnCode_t SetupFileSystemError("):]
-        setup = setup[: setup.index(b"\n}\n")]
-        warning = setup.index(b'\tWarning( "%s\\n", g_FileSystemError );\n')
-        mode = setup.index(b"\tif ( g_FileSystemErrorMode == FS_ERRORMODE_AUTO || g_FileSystemErrorMode == FS_ERRORMODE_VCONFIG )\n")
-        error = setup.index(b'\t\tError( "%s\\n", g_FileSystemError );\n')
-        self.assertLess(warning, mode)
-        self.assertLess(mode, error)
+        modes = self.filesystem_h[self.filesystem_h.index(b"enum FSErrorMode_t\n{\n"):]
+        self.assertEqual(
+            re.findall(rb"(FS_ERRORMODE_[A-Z]+),", modes[: modes.index(b"\n};\n")]),
+            [b"FS_ERRORMODE_AUTO", b"FS_ERRORMODE_VCONFIG", b"FS_ERRORMODE_NONE"],
+        )
+        self.assertIn(
+            b"// See FSErrorMode_t. If you don't specify one here, then the default is FS_ERRORMODE_VCONFIG.\n"
+            b"void FileSystem_SetErrorMode( FSErrorMode_t errorMode = FS_ERRORMODE_VCONFIG );\n",
+            self.filesystem_h,
+        )
+        self.assertIn(b"void FileSystem_SetErrorMode( FSErrorMode_t errorMode )\n{\n\tg_FileSystemErrorMode = errorMode;\n}\n", self.filesystem_init)
+        setup = function(self.filesystem_init, b"FSReturnCode_t SetupFileSystemError(")
+        ordered = (
+            b'\tWarning( "%s\\n", g_FileSystemError );\n',
+            b"\tif ( bRunVConfig && g_FileSystemErrorMode == FS_ERRORMODE_VCONFIG && !CommandLine()->FindParm( CMDLINEOPTION_NOVCONFIG ) && !GetVProjectCmdLineValue() )\n",
+            b"\t\tLaunchVConfig();\n",
+            b"\tif ( g_FileSystemErrorMode == FS_ERRORMODE_AUTO || g_FileSystemErrorMode == FS_ERRORMODE_VCONFIG )\n",
+            b'\t\tError( "%s\\n", g_FileSystemError );\n',
+            b"\treturn retVal;\n",
+        )
+        self.assertEqual([setup.index(line) for line in ordered], sorted(setup.index(line) for line in ordered))
+        # ... and the launcher selects NONE: the first statement of the first startup stage.
+        create = function(self.posix_app, b"bool CSteamApplication::Create( )\n")
+        self.assertTrue(
+            create.startswith(b"bool CSteamApplication::Create( )\n{\n\tFileSystem_SetErrorMode( FS_ERRORMODE_NONE );\n"),
+            create[:100],
+        )
+        # Run() is not virtual: it starts the steam application (Create() above, ConnectSystems,
+        # PreInit, InitSystems) and only then calls Main(), which runs the child group.
+        group = self.app_system_group
+        interface = self.iappsystem_group
+        self.assertIn(b"\tint Run( );\n", interface)
+        run = function(group, b"int CAppSystemGroup::Run()\n")
+        for earlier, later in (
+            (b"\tint nRetVal = OnStartup();\n", b"if ( m_nErrorStage != NONE )\n\t\treturn nRetVal;\n"),
+            (b"if ( m_nErrorStage != NONE )\n\t\treturn nRetVal;\n", b"\tnRetVal = Main();\n"),
+            (b"\tnRetVal = Main();\n", b"\tOnShutdown();\n"),
+        ):
+            self.assertLess(run.index(earlier), run.index(later), later)
+        on_startup = function(group, b"int CAppSystemGroup::OnStartup()\n")
+        for earlier, later in (
+            (b"\tif ( !Create() )\n", b"\tif ( !ConnectSystems() )\n"),
+            (b"\tif ( !ConnectSystems() )\n", b"\tif ( !PreInit() )\n"),
+            (b"\tif ( !PreInit() )\n", b"\tint nRetVal = InitSystems();\n"),
+        ):
+            self.assertLess(on_startup.index(earlier), on_startup.index(later), later)
+        self.assertIn(b"\tif ( !PreInit() )\n\t{\n\t\tm_nErrorStage = PREINITIALIZATION;\n\t\treturn -1;\n\t}\n", on_startup)
+        main = function(self.posix_app, b"int CSteamApplication::Main( )\n")
+        self.assertIn(b"\tm_pChildAppSystemGroup->Setup( m_pFileSystem, this );\n\treturn m_pChildAppSystemGroup->Run( );\n", main)
+        # PreInit() of the child group is the first stage that looks for the game directory ...
+        launcher = self.launcher
+        preinit = launcher.index(b"bool CSourceAppSystemGroup::PreInit()\n")
+        game_directory = launcher.index(b"if ( FileSystem_SetupSteamEnvironment( steamInfo ) != FS_OK )\n\t\treturn false;\n")
+        self.assertLess(preinit, game_directory)
+        self.assertLess(game_directory, launcher.index(b"\treturn true;\n", preinit))
+        self.assertIn(b"\tsteamInfo.m_bOnlyUseDirectoryName = true;\n\tsteamInfo.m_pDirectoryName = DetermineDefaultMod();\n", launcher[preinit:game_directory])
+        self.assertIn(b'return CommandLine()->ParmValue( "-game", DEFAULT_HL2_GAMEDIR );', launcher)
+        # ... in <game>/gameinfo.txt, a path relative to the working directory: the game
+        # directory is a bare name, and the base directory of the launcher stays empty outside
+        # WIN32, so the _chdir() at the top of LauncherMain() names nothing.
+        environment = function(self.filesystem_init, b"FSReturnCode_t FileSystem_SetupSteamEnvironment( CFSSteamSetupInfo &fsInfo )\n")
+        self.assertIn(
+            b"\tFSReturnCode_t ret = LocateGameInfoFile( fsInfo, fsInfo.m_GameInfoPath, sizeof( fsInfo.m_GameInfoPath ) );\n"
+            b"\tif ( ret != FS_OK )\n\t\treturn ret;\n",
+            environment,
+        )
+        locate = self.filesystem_init[self.filesystem_init.index(b"FSReturnCode_t LocateGameInfoFile( const CFSSteamSetupInfo &fsInfo, char *pOutDir, int outDirLen )\n"):]
+        locate = locate[: locate.index(b"\n\t// First, check for overrides on the command line or environment variables.\n")]
+        self.assertIn(b"\tif ( fsInfo.m_bOnlyUseDirectoryName )\n\t{\n", locate)
+        self.assertIn(b"\t\tbool bExists = DoesFileExistIn( fsInfo.m_pDirectoryName, GAMEINFO_FILENAME );\n", locate)
+        self.assertIn(b"return SetupFileSystemError( true, FS_MISSING_GAMEINFO_FILE, \"Setup file '%s' doesn't exist in subdirectory '%s'.", locate)
+        self.assertIn(b"\t_chdir( GetBaseDirectory() );\n", launcher)
+        executable_name = function(launcher, b"bool GetExecutableName( char *out, int outSize )\n")
+        self.assertIn(b"#else\n\treturn false;\n#endif\n}\n", executable_name)
+        self.assertIn(
+            b"char *GetBaseDirectory( void )\n{\n#ifdef ANDROID\n\treturn getenv(\"VALVE_GAME_PATH\");\n#else\n\treturn g_szBasedir;\n#endif\n}\n",
+            function(launcher, b"char *GetBaseDirectory( void )\n"),
+        )
+        # g_szBasedir stays empty: the only writer outside WIN32 and X360 needs -basedir.
+        compute = function(launcher, b"void UTIL_ComputeBaseDir()\n")
+        self.assertIn(b'\tif ( !g_szBasedir[0] && GetExecutableName( g_szBasedir, sizeof( g_szBasedir ) ) )\n', compute)
+        # -1 is neither restart code (INIT_RESTART = INIT_LAST_VAL, RUN_RESTART = RUN_FIRST_VAL + 1),
+        # GetErrorStage() is the stage of the steam application, which started up without one, the
+        # reslist generator was never initialised, and the IOS branch of LauncherMain() has no
+        # relaunch: one run, then return 0.
+        self.assertIn(b"enum InitReturnVal_t\n{\n\tINIT_FAILED = 0,\n\tINIT_OK,\n\n\tINIT_LAST_VAL,\n};\n", self.iappsystem)
+        self.assertIn(b"enum\n{\n\tINIT_RESTART = INIT_LAST_VAL,\n\tRUN_FIRST_VAL,\n};\n", self.launcher_api)
+        self.assertIn(b"enum\n{\n\tRUN_OK = RUN_FIRST_VAL,\n\tRUN_RESTART,\n};\n", self.launcher_api)
+        self.assertIn(b"\tAppSystemGroupStage_t GetErrorStage() const;\n", interface)
+        self.assertIn(b"CSteamApplication : public CAppSystemGroup\n{\n\ttypedef CAppSystemGroup BaseClass;\n", self.framework_h)
+        start = launcher.index(b"\tbool bRestart = true;\n")
+        loop = launcher[start : launcher.index(b"\treturn 0;\n", start) + len(b"\treturn 0;\n")]
+        self.assertIn(b"\t\tint nRetval = steamApplication.Run();\n", loop)
+        self.assertIn(
+            b"\t\tif ( steamApplication.GetErrorStage() == CSourceAppSystemGroup::INITIALIZATION )\n"
+            b"\t\t{\n\t\t\tbRestart = (nRetval == INIT_RESTART);\n\t\t}\n"
+            b"\t\telse if ( nRetval == RUN_RESTART )\n\t\t{\n\t\t\tbRestart = true;\n\t\t}\n",
+            loop,
+        )
+        self.assertIn(b"\t\t\tbReslistCycle = reslistgenerator->ShouldContinue();\n\t\t\tbRestart = bReslistCycle;\n", loop)
+        self.assertIn(b"CResListGenerator::CResListGenerator() :\n\tm_bInitialized( false ),\n\tm_bActive( false ),\n", self.reslist)
+        self.assertIn(b"bool CResListGenerator::ShouldContinue()\n{\n\tif ( !m_bActive )\n\t\treturn false;\n", self.reslist)
+        self.assertIn(b"#elif defined( _X360 ) || defined( IOS )\n#else\n#error\n#endif\n\n\treturn 0;\n", launcher)
+
+    def test_error_reaches_stderr_and_the_log_before_a_message_box_holds_the_process(self) -> None:
+        # The missing gameinfo.txt is no Error() (previous test). An Error() of a startup stage is,
+        # for example, the file system module CSteamApplication::Create() cannot load, or the game
+        # window CSDLMgr::Init() cannot create: the text leaves the process first, then the spew
+        # hook of the launcher shows a box and runs the main run loop until a button is tapped.
+        create = function(self.posix_app, b"bool CSteamApplication::Create( )\n")
+        self.assertIn(b'\t\tError( "Unable to load %s", pFileSystemDLL );\n\t\treturn false;\n', create)
         # Error() hands the text to the debug logger and then to the spew hook of the launcher;
         # the logger is opened on engine.log by PreInit(), before it looks for the game directory,
         # and the hook is installed before the AppSystem group runs.
@@ -496,7 +837,8 @@ class GateMarkerSourceTest(unittest.TestCase):
         self.assertLess(preinit, log)
         self.assertLess(log, game_directory)
         # The hook writes the text to stderr first; for SPEW_ERROR it shows a message box and
-        # leaves through _exit(1) only after the box is closed.
+        # leaves through _exit(1) only after the box is closed. During an unattended start the box
+        # is not shown at all (UnattendedMessageBoxPatchTest), so the _exit(1) follows at once.
         hook_function = launcher[launcher.index(b"SpewRetval_t LauncherDefaultSpewFunc( SpewType_t spewType, char const *pMsg )\n"):]
         hook_function = hook_function[: hook_function.index(b"\n}\n")]
         to_stderr = hook_function.index(b'\tfprintf( stderr, "%s", pMsg );\n')
@@ -518,22 +860,9 @@ class GateMarkerSourceTest(unittest.TestCase):
             b"#if defined( USE_SDL ) && !defined( _WIN32 )\n\nint MessageBox( HWND hWnd, const char *message, const char *header, unsigned uType )\n{\n\tSDL_ShowSimpleMessageBox( 0, header, message, GetAssertDialogParent() );\n",
             launcher,
         )
-        # SDL's UIKit message box presents an alert controller and runs the run loop until one of
-        # its buttons is tapped: the only assignment that ends the loop is the tap handler.
-        require_thirdparty()
-        messagebox = vendored("SDL-src/src/video/uikit/SDL_uikitmessagebox.m")
-        wait = messagebox.index(b"static void\nUIKit_WaitUntilMessageBoxClosed(const SDL_MessageBoxData *messageboxdata, int *clickedindex)\n")
-        loop = messagebox.index(b"        while ((*clickedindex) == messageboxdata->numbuttons) {\n            [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate distantFuture]];\n        }\n")
-        show = messagebox.index(b"UIKit_ShowMessageBoxAlertController(const SDL_MessageBoxData *messageboxdata, int *buttonid)\n")
-        alert = messagebox.index(b"    alert = [UIAlertController alertControllerWithTitle:@(messageboxdata->title)\n")
-        tapped = messagebox.index(b"clickedindex = (int)(sdlButton - messageboxdata->buttons);\n")
-        present = messagebox.index(b"    [window.rootViewController presentViewController:alert animated:YES completion:nil];\n    UIKit_WaitUntilMessageBoxClosed(messageboxdata, &clickedindex);\n")
-        for earlier, later in ((wait, loop), (loop, show), (show, alert), (alert, tapped), (tapped, present)):
-            self.assertLess(earlier, later)
-        shown = messagebox[show : messagebox.index(b"\n}\n", present)]
-        self.assertEqual(shown.count(b"clickedindex ="), 2)
-        entry = messagebox.index(b"UIKit_ShowMessageBox(const SDL_MessageBoxData *messageboxdata, int *buttonid)\n")
-        self.assertIn(b"        success = UIKit_ShowMessageBoxAlertController(messageboxdata, buttonid);\n", messagebox[entry:])
+        # A box nobody showed makes SDL_ShowMessageBox() return -1; the hook does not look at
+        # the result before _exit(1).
+        self.assertNotIn(b"MessageBox(", hook_function[box + len(b'\t\t::MessageBox( NULL, pMsg, "Error!", MB_OK | MB_SYSTEMMODAL | MB_ICONERROR );\n') : leaves])
 
     def test_boot_markers_come_from_the_two_append_only_writers(self) -> None:
         # BootDiag() (launcher stub) and BOOTDIAG2() (liblauncher) both open Documents/boot_diag.log

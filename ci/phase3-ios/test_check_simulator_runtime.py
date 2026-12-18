@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Regression tests for the Simulator runtime gate evaluation.
 
-The tests feed synthetic ``boot_diag.log``, console, unified-log and crash-report
-texts to ``check_simulator_runtime.evaluate()`` and check which stage reacts to
-which defect. The marker lists themselves are tied to the pinned sources by
-``test_ios_unattended.py``.
+The tests feed synthetic ``boot_diag.log``, console, unified-log, crash-report and
+``run.txt`` texts to ``check_simulator_runtime.evaluate()`` and check which stage
+reacts to which defect, for both profiles of the job: ``content-free`` (no gameinfo.txt,
+the start returns through LauncherMain()) and ``lifecycle`` (a gameinfo.txt of this
+project, the engine itself ends the process). The marker lists themselves are tied to
+the pinned sources by ``test_ios_unattended.py`` and ``test_ios_fatal_error_markers.py``.
 """
 
 from __future__ import annotations
@@ -62,6 +64,14 @@ BOOT_LINES = (
 # BOOT_MARKERS entry and BOOT_LINES index of the line that reports the dlopen() handle.
 NULL_HANDLE = gate.BOOT_MARKERS.index(("dlopen() returned ", "pointer"))
 assert BOOT_LINES[NULL_HANDLE] == "dlopen() returned 0x104808400, dlerror=(none)"
+# Behind the boot markers of a start that came back: what liblauncher and the stub report
+# when a start without gameinfo.txt returns (patch_ios_exit_after_launcher.py).
+RUN_RETURN_LINE = "steamApplication.Run() returned -1"
+LAUNCHER_RETURN_LINE = "launchermain() returned 0 -- ending the process"
+EXIT_LINES = (RUN_RETURN_LINE, LAUNCHER_RETURN_LINE)
+# The text of a fatal end as Sys_Error_Internal() writes it (patch_ios_fatal_error_markers.py).
+CLIENT_ERROR = "Could not load library client. Try restarting. If that doesn't work, verify the cache."
+SYS_ERROR_LINE = "Sys_Error: " + CLIENT_ERROR
 
 UNATTENDED_LINE = 0
 VIDEO_TARGET_LINES = (2, 3)  # fprintf(stderr) and Msg() both write it
@@ -116,6 +126,16 @@ CONSOLE_LINES = (
 GL_ENTRY_POINTS_RETURNED = CONSOLE_LINES.index("DIAG: GetOpenGLEntryPoints returned 0x600001e00000")
 GL_STRING_LINES = tuple(CONSOLE_LINES.index(line) for line in CONSOLE_LINES if line.startswith(("GL_RENDERER: ", "GL_VENDOR: ", "GL_VERSION: ")))
 GL_GEN_FRAMEBUFFERS = CONSOLE_LINES.index("DIAG: about to call glGenFramebuffers")
+# The console of the lifecycle start: the same renderer start, then no gameinfo.txt complaint
+# but the base directory FileSystem_LoadSearchPaths() reports through Msg() behind the
+# gameinfo.txt of the fixture, and the startup stages apply_phase3_patches.py prints.
+BASE_DIR_LINE = "filesystem BaseDir: /Users/runner/Library/Developer/CoreSimulator/Devices/FC67E6B0/data/Containers/Data/Application/E6EBC74B/Documents"
+APP_SYSTEM_LINES = (
+    "[cssource] AppSystem stage=PREINITIALIZATION complete",
+    "[cssource] AppSystem stage=INITIALIZATION",
+)
+LIFECYCLE_CONSOLE_LINES = (*CONSOLE_LINES[:-2], BASE_DIR_LINE, *APP_SYSTEM_LINES)
+assert CONSOLE_LINES[-2].startswith("Setup file 'gameinfo.txt'")
 
 SYSTEM_LOG = (
     "2026-12-18 12:00:00.500 Df hl2_launcher[501:2000] IOS_GetDocsDir: /data/Containers/Data/Application/2/Documents\n"
@@ -171,17 +191,63 @@ HOST_LOG = (
 )
 
 
+# run.txt of the lifecycle script (simulator_runtime.sh) for a start that ended by itself,
+# in the vocabulary the script records. The values are synthetic.
+RUN_RECORD = "".join(
+    (
+        "commit=0123456789abcdef0123456789abcdef01234567\n",
+        "app=build/source-engine-ios-render-build/Payload/SourceEngine.app\n",
+        "bundle_id=com.v0idx9.sourceengine.hl2\n",
+        "autostart_args=-gl_dump_strings\n",
+        "launch_started=2026-12-18 20:43:53\n",
+        "wait ended after 20s: the process ended\n",
+        "the process had ended before simctl terminate\n",
+        "console_exit_status=0\n",
+        "crash reports: 0\n",
+        "launch attempts=1\n",
+    )
+)
+ENDED = "the process had ended before simctl terminate"
+TERMINATED = "the process was still running: terminating it"
+WAIT_IDLE = "wait ended after 160s: console output stopped growing for 60 seconds\n"
+# The record of a start the script had to terminate (run 50378640944 ended that way).
+TERMINATED_RECORD = RUN_RECORD.replace(ENDED + "\n", TERMINATED + "\n").replace("wait ended after 20s: the process ended\n", WAIT_IDLE)
+assert TERMINATED in TERMINATED_RECORD.splitlines() and ENDED not in TERMINATED_RECORD.splitlines()
+GAMEINFO_SHA256 = "3f1a" * 16
+LIFECYCLE_RECORD = (
+    RUN_RECORD.replace("autostart_args=-gl_dump_strings\n", "autostart_args=-gl_dump_strings -nomessagebox -nominidumps -profile\n")
+    .replace("wait ended after 20s: the process ended\n", "wait ended after 75s: the process ended\n")
+    + f"gameinfo_fixture installed hl2/gameinfo.txt sha256={GAMEINFO_SHA256}\n"
+)
+# COM_TimestampedLog() writes "<elapsed> / <since last>:  <text>" into Documents/timestamped.log.
+TIMESTAMPED_LOG = "    0.0120 /    0.0120:  ticker started\n    0.0331 /    0.0211:  CMaterialSystem::Init\n"
+# What the gate keeps of it: every line stripped, blank lines left out.
+TIMESTAMPED_LINES = tuple(line.strip() for line in TIMESTAMPED_LOG.splitlines())
+assert TIMESTAMPED_LINES and all(line != source for line, source in zip(TIMESTAMPED_LINES, TIMESTAMPED_LOG.splitlines()))
+
+
 def boot_text() -> str:
-    return "\n".join(BOOT_LINES) + "\n"
+    """boot_diag.log of a start without gameinfo.txt that returned through LauncherMain()."""
+    return "\n".join(BOOT_LINES + EXIT_LINES) + "\n"
+
+
+def lifecycle_boot_text() -> str:
+    """boot_diag.log of a lifecycle start the client library ended (no return: _exit)."""
+    return "\n".join(BOOT_LINES + (SYS_ERROR_LINE,)) + "\n"
+
+
+def lifecycle_console_text() -> str:
+    return "\n".join(LIFECYCLE_CONSOLE_LINES) + "\n"
 
 
 def reexec_text() -> str:
     """The log of a build without patch_ios_skip_reexec.py had the call been handed back to main().
 
     Two entries of one start: the first is followed by the call only, the second by every
-    marker such a build prints -- all of the gate's markers but the one that replaced the call.
+    marker such a build prints -- all of the gate's markers but the one that replaced the
+    call -- and then by the return of the start, which the defect does not touch.
     """
-    return "\n".join((BOOT_LINES[0], REEXEC_CALL_LINE, BOOT_LINES[0], *BOOT_LINES[2:])) + "\n"
+    return "\n".join((BOOT_LINES[0], REEXEC_CALL_LINE, BOOT_LINES[0], *BOOT_LINES[2:], *EXIT_LINES)) + "\n"
 
 
 def console_text() -> str:
@@ -197,6 +263,9 @@ def evaluate(
     crash: str = "",
     host_log: str = "",
     probe: str = "",
+    run_record: str | None = None,
+    timestamped_log: str = "",
+    profile: str = gate.CONTENT_FREE,
 ) -> dict:
     return gate.evaluate(
         build_version,
@@ -207,6 +276,20 @@ def evaluate(
         crash,
         host_log,
         probe,
+        RUN_RECORD if run_record is None else run_record,
+        timestamped_log,
+        profile=profile,
+    )
+
+
+def lifecycle(boot: str | None = None, console: str | None = None, run_record: str | None = None, **arguments) -> dict:
+    """The lifecycle profile for a start whose fatal error was the client library."""
+    return evaluate(
+        boot=lifecycle_boot_text() if boot is None else boot,
+        console=lifecycle_console_text() if console is None else console,
+        run_record=LIFECYCLE_RECORD if run_record is None else run_record,
+        profile=gate.LIFECYCLE,
+        **arguments,
     )
 
 
@@ -248,14 +331,38 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
     def test_complete_run_passes_every_stage(self) -> None:
         report = evaluate()
         self.assertTrue(report["passed"])
-        for stage in gate.STAGES:
+        self.assertEqual(report["profile"], gate.CONTENT_FREE)
+        self.assertEqual(report["stages"], ["bundle", "boot", "angle", "terminal", "exit", "stability"])
+        for stage in gate.PROFILES[gate.CONTENT_FREE]:
             self.assertTrue(report[stage]["passed"], stage)
         self.assertEqual(report["bundle"]["platform"], "IOSSIMULATOR")
         self.assertEqual(report["terminal"]["message"], "Setup file 'gameinfo.txt' doesn't exist in subdirectory 'hl2'.")
         self.assertEqual(len(report["boot"]["markers"]), len(gate.BOOT_MARKERS))
         self.assertEqual(len(report["angle"]["markers"]), len(gate.CONSOLE_MARKERS))
         self.assertEqual(report["angle"]["unattended_start"], CONSOLE_LINES[UNATTENDED_LINE])
-        self.assertEqual(report["inputs"]["boot_run_lines"], len(BOOT_LINES))
+        self.assertEqual(report["inputs"]["boot_run_lines"], len(BOOT_LINES) + len(EXIT_LINES))
+        # The start returned -1 for the missing gameinfo.txt and the stub ended the process.
+        self.assertEqual(report["exit"]["run_return"], -1)
+        self.assertEqual(report["exit"]["launcher_return"], 0)
+        self.assertEqual(report["exit"]["fatal"], [])
+        self.assertTrue(report["exit"]["ended_by_itself"])
+        self.assertFalse(report["exit"]["terminated_by_script"])
+        self.assertEqual(report["exit"]["console_exit_status"], 0)
+        self.assertEqual(
+            report["exit"]["reason"],
+            "the process ended by itself: LauncherMain() returned 0 after steamApplication.Run() returned -1",
+        )
+        self.assertEqual(report["run"]["wait"], "wait ended after 20s: the process ended")
+        self.assertEqual(report["run"]["autostart_args"], "-gl_dump_strings")
+        self.assertEqual(report["app_system_stages"], [])
+        self.assertEqual(report["timestamped_log"], [])
+        text = gate.format_report(report)
+        self.assertIn("Simulator runtime gate: PASSED\n", text)
+        self.assertIn("  exit        PASS  the process ended by itself: LauncherMain() returned 0 after steamApplication.Run() returned -1\n", text)
+        self.assertIn("  run:\n      wait ended after 20s: the process ended (console exit status 0)\n      autostart args: -gl_dump_strings\n", text)
+        self.assertIn("  app system stages:\n      (none)\n", text)
+        self.assertIn("  timestamped log:\n      (none)\n", text)
+        self.assertNotIn("fatal text:", text)
 
     def test_pointer_values_followed_by_more_text_are_read(self) -> None:
         self.assertEqual(gate.check_value("pointer", "0x104808400, dlerror=(none)"), (True, "0x104808400"))
@@ -285,7 +392,9 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         # The verdict names the complete line of the log.
         self.assertEqual(report["boot"]["failures"], [REEXEC_CALL_LINE])
         self.assertEqual(failing_markers(report["boot"]), [gate.SKIP_REEXEC])
-        for stage in ("bundle", "angle", "terminal", "stability"):
+        # The start behind the call came back: only the boot stage fails.
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["boot"])
+        for stage in ("bundle", "angle", "terminal", "exit", "stability"):
             self.assertTrue(report[stage]["passed"], stage)
         # Without the line of the call the missing marker alone fails the stage.
         silent = "\n".join(line for line in reexec.splitlines() if line != REEXEC_CALL_LINE) + "\n"
@@ -310,18 +419,22 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         self.assertTrue(report["boot"]["markers"][0]["ok"])
         for stage in ("bundle", "angle", "terminal", "stability"):
             self.assertTrue(report[stage]["passed"], stage)
+        # The log names no end of the process, so the exit stage has nothing to read either.
+        self.assertFalse(report["exit"]["passed"])
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["boot", "exit"])
         text = gate.format_report(report)
         self.assertIn("About to call execve() to re-exec", text)
         self.assertIn("MISSING/BAD re-exec skipped on iOS -> not found after the previous marker", [line.strip() for line in text.splitlines()])
 
     def test_missing_boot_marker_fails_the_boot_stage(self) -> None:
-        boot = "\n".join(line for line in BOOT_LINES if line != "SetShaderAPI() returned") + "\n"
+        boot = "\n".join(line for line in boot_text().splitlines() if line != "SetShaderAPI() returned") + "\n"
         report = evaluate(boot=boot)
         self.assertFalse(report["passed"])
         self.assertFalse(report["boot"]["passed"])
         self.assertEqual(failing_markers(report["boot"]), ["SetShaderAPI() returned"])
-        for stage in ("bundle", "angle", "terminal", "stability"):
-            self.assertTrue(report[stage]["passed"], stage)
+        # The start came back all the same: its end is read although one marker is gone.
+        self.assertEqual(report["inputs"]["boot_run_lines"], len(BOOT_LINES) - 1 + len(EXIT_LINES))
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["boot"])
 
     def test_null_launcher_handles_fail_the_boot_stage(self) -> None:
         for replacement, marker in (
@@ -586,7 +699,7 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         )
         self.assertFalse(report["stability"]["before_main"])
         self.assertFalse(report["stability"]["killed_by_signature"])
-        for stage in ("bundle", "boot", "angle", "terminal"):
+        for stage in ("bundle", "boot", "angle", "terminal", "exit"):
             self.assertTrue(report[stage]["passed"], stage)
         self.assertTrue(evaluate(crash="\n  \n")["stability"]["passed"])
         # Without the optional evidence the signature section of the report is empty.
@@ -754,10 +867,11 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
     def test_process_killed_at_exec_is_a_failed_boot_and_a_crash(self) -> None:
         report = killed_at_exec()
         self.assertFalse(report["passed"])
-        self.assertEqual([stage for stage in gate.STAGES if not report[stage]["passed"]], ["boot", "angle", "terminal", "stability"])
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["boot", "angle", "terminal", "exit", "stability"])
         # Nothing of a start exists: every boot marker is missing, the process never reached main().
         self.assertEqual(failing_markers(report["boot"]), [marker for marker, _ in gate.BOOT_MARKERS])
         self.assertEqual(report["inputs"]["boot_run_lines"], 0)
+        self.assertEqual(report["exit"]["reason"], "steamApplication.Run() returned nothing (expected -1: the missing gameinfo.txt ends the run)")
         stability = report["stability"]
         self.assertTrue(stability["before_main"])
         self.assertTrue(stability["killed_by_signature"])
@@ -826,20 +940,34 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         self.assertFalse(evaluate("")["bundle"]["passed"])
 
     def test_empty_inputs_fail_without_raising(self) -> None:
+        for profile in (gate.CONTENT_FREE, gate.LIFECYCLE):
+            with self.subTest(profile=profile):
+                report = gate.evaluate("", "", "", "", "", "", profile=profile)
+                self.assertFalse(report["passed"])
+                self.assertEqual(report["profile"], profile)
+                self.assertEqual(report["stages"], list(gate.PROFILES[profile]))
+                # Nothing collected means nothing crashed as far as the evidence goes.
+                for stage in gate.PROFILES[profile]:
+                    self.assertEqual(report[stage]["passed"], stage == "stability", stage)
+                self.assertEqual(report["inputs"]["boot_run_lines"], 0)
+                self.assertEqual(report["inputs"]["run_record_lines"], 0)
+                self.assertEqual(report["exit"]["reason"], "run.txt does not say how the process ended")
+                text = gate.format_report(report)
+                self.assertIn("FAILED", text)
+                self.assertIn("unattended start: NOT FOUND", text)
+                self.assertIn("(none)", text)
+                self.assertEqual(text.count("FAIL "), len(gate.PROFILES[profile]) - 1)
+                self.assertEqual(text.count("PASS "), 1)
         report = gate.evaluate("", "", "", "", "", "")
-        self.assertFalse(report["passed"])
-        # Nothing collected means nothing crashed as far as the evidence goes.
-        for stage in gate.STAGES:
-            self.assertEqual(report[stage]["passed"], stage == "stability", stage)
-        self.assertEqual(report["inputs"]["boot_run_lines"], 0)
+        self.assertEqual(report["profile"], gate.CONTENT_FREE)
         self.assertIsNone(report["terminal"]["message"])
-        text = gate.format_report(report)
-        self.assertIn("FAILED", text)
-        self.assertIn("gameinfo.txt requirement NOT reached", text)
-        self.assertIn("unattended start: NOT FOUND", text)
-        self.assertIn("(none)", text)
-        self.assertEqual(text.count("FAIL "), len(gate.STAGES) - 1)
-        self.assertEqual(text.count("PASS "), 1)
+        self.assertIn("gameinfo.txt requirement NOT reached", gate.format_report(report))
+        report = gate.evaluate("", "", "", "", "", "", profile=gate.LIFECYCLE)
+        self.assertIsNone(report["gameinfo"]["base_dir"])
+        self.assertIn("the engine did not report its base directory: filesystem BaseDir: NOT FOUND", gate.format_report(report))
+        self.assertIn("run.txt does not say whether a gameinfo.txt was installed", gate.format_report(report))
+        with self.assertRaises(ValueError):
+            gate.evaluate("", "", "", "", "", "", profile="unknown")
 
     def test_main_writes_the_report_and_returns_the_result(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -850,6 +978,7 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 "console.log": console_text(),
                 "system.log": SYSTEM_LOG,
                 "crash-reports.txt": "",
+                "run.txt": RUN_RECORD,
             }
             for name, text in files.items():
                 (root / name).write_text(text, encoding="utf-8")
@@ -860,6 +989,7 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 "--console", str(root / "console.log"),
                 "--system-log", str(root / "system.log"),
                 "--crash-reports", str(root / "crash-reports.txt"),
+                "--run-record", str(root / "run.txt"),
                 "--output", str(output),
             ]
 
@@ -878,6 +1008,24 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 self.assertEqual(report["inputs"]["console"], "read")
                 self.assertEqual(report["boot"]["log"], "read")
                 self.assertEqual(report["signature"], {"host_log": [], "probe": []})
+                self.assertEqual(report["inputs"]["run_record"], "read")
+                self.assertEqual(report["profile"], gate.CONTENT_FREE)
+                # An optional input that was not written is reported, not fatal.
+                self.assertEqual(report["inputs"]["timestamped_log"], "not provided")
+                gate.sys.argv = ["check_simulator_runtime.py", *common, "--timestamped-log", str(root / "timestamped.log")]
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(gate.main(), 0)
+                report = json.loads(output.read_text(encoding="utf-8"))
+                self.assertEqual(report["inputs"]["timestamped_log"], "missing")
+                self.assertEqual(report["timestamped_log"], [])
+                (root / "timestamped.log").write_text(TIMESTAMPED_LOG, encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(gate.main(), 0)
+                report = json.loads(output.read_text(encoding="utf-8"))
+                self.assertEqual(report["inputs"]["timestamped_log"], "read")
+                # -profile is not part of the content-free start: the lines are kept, not judged.
+                self.assertEqual(report["timestamped_log"], list(TIMESTAMPED_LINES))
+                self.assertTrue(report["passed"])
                 # An optional input that was not written is reported, not fatal.
                 gate.sys.argv = ["check_simulator_runtime.py", *common, "--engine-log", str(root / "engine.log")]
                 with contextlib.redirect_stdout(io.StringIO()):
@@ -913,10 +1061,20 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 self.assertFalse(json.loads(output.read_text(encoding="utf-8"))["passed"])
                 # A required input that was not collected is not an evaluation of the engine.
                 (root / "console.log").unlink()
+                (root / "run.txt").unlink()
                 gate.sys.argv = ["check_simulator_runtime.py", *common]
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
                     self.assertEqual(gate.main(), 2)
-                self.assertEqual(errors.getvalue().splitlines(), [f"ERROR: required input is missing: {root / 'console.log'}"])
+                self.assertEqual(
+                    errors.getvalue().splitlines(),
+                    [f"ERROR: required input is missing: {root / 'console.log'}", f"ERROR: required input is missing: {root / 'run.txt'}"],
+                )
+                # Exit 2 writes no report: the verdict of the last evaluation that ran (the one
+                # with the crash report) stays where it was written.
+                final = json.loads(output.read_text(encoding="utf-8"))
+                self.assertFalse(final["passed"])
+                self.assertEqual([stage for stage in final["stages"] if not final[stage]["passed"]], ["stability"])
+                self.assertEqual(final["stability"]["crash_reports"], [{"path": "hl2_launcher.ips", "process": None, "exception": None, "termination": None, "code_signing_flags": None}])
             finally:
                 gate.sys.argv = original_argv
 
@@ -924,8 +1082,10 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         # Run 50319061312 left no boot_diag.log, nothing in the device log and one crash
         # report. That is a failed run (exit 1) and not evidence that was never collected
         # (exit 2): the gate step of the workflow then prints the verdict.
-        self.assertEqual(gate.REQUIRED_INPUTS, ("build_version", "console", "system_log", "crash_reports"))
-        self.assertEqual(gate.OPTIONAL_INPUTS, ("boot_diag", "engine_log", "host_system_log", "signature_probe"))
+        self.assertEqual(gate.REQUIRED_INPUTS, ("build_version", "console", "system_log", "crash_reports", "run_record"))
+        self.assertEqual(gate.OPTIONAL_INPUTS, ("boot_diag", "engine_log", "host_system_log", "signature_probe", "timestamped_log"))
+        # Every input of evaluate() is either required or optional, and none is both.
+        self.assertEqual(len(set(gate.REQUIRED_INPUTS + gate.OPTIONAL_INPUTS)), 10)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name, text in {
@@ -935,6 +1095,7 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 "crash-reports.txt": CRASH_REPORT,
                 "host-system-log.txt": HOST_LOG,
                 "signature-probe.txt": PROBE,
+                "run.txt": RUN_RECORD,
             }.items():
                 (root / name).write_text(text, encoding="utf-8")
             output = root / "gate" / "report.json"
@@ -949,6 +1110,7 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                     "--crash-reports", str(root / "crash-reports.txt"),
                     "--host-system-log", str(root / "host-system-log.txt"),
                     "--signature-probe", str(root / "signature-probe.txt"),
+                    "--run-record", str(root / "run.txt"),
                     "--output", str(output),
                 ]
                 printed, errors = io.StringIO(), io.StringIO()
@@ -960,7 +1122,7 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 self.assertEqual(report["inputs"]["boot_diag"], "missing")
                 self.assertEqual(report["inputs"]["engine_log"], "not provided")
                 self.assertEqual(report["boot"]["log"], "missing")
-                self.assertEqual([stage for stage in gate.STAGES if not report[stage]["passed"]], ["boot", "angle", "terminal", "stability"])
+                self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["boot", "angle", "terminal", "exit", "stability"])
                 self.assertTrue(report["stability"]["killed_by_signature"])
                 self.assertTrue(report["stability"]["before_main"])
                 self.assertEqual(report["stability"]["crash_reports"][0]["code_signing_flags"], 16777216)
@@ -971,11 +1133,349 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 self.assertIn("killed by the kernel at exec: the signature of the main executable was rejected", text)
                 self.assertIn("Taskgated Invalid Signature", text)
                 self.assertIn("boot_diag.log was not collected: no marker of this start exists", text)
-                # A boot_diag.log is the only former required input that may be absent.
+                # A kill at exec leaves boot_diag.log absent and that is allowed; every other
+                # required input the script did not leave behind is missing evidence.
                 (root / "crash-reports.txt").unlink()
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
                     self.assertEqual(gate.main(), 2)
                 self.assertEqual(errors.getvalue().splitlines(), [f"ERROR: required input is missing: {root / 'crash-reports.txt'}"])
+            finally:
+                gate.sys.argv = original_argv
+
+
+class SimulatorRuntimeExitStageTest(unittest.TestCase):
+    """The exit stage of both profiles: the process ends by itself and boot_diag.log names the end."""
+
+    def test_a_start_the_script_terminated_fails_the_exit_stage(self) -> None:
+        for profile, report in ((gate.CONTENT_FREE, evaluate(run_record=TERMINATED_RECORD)), (gate.LIFECYCLE, lifecycle(run_record=TERMINATED_RECORD))):
+            with self.subTest(profile=profile):
+                self.assertFalse(report["passed"])
+                self.assertFalse(report["exit"]["passed"])
+                self.assertTrue(report["exit"]["terminated_by_script"])
+                self.assertFalse(report["exit"]["ended_by_itself"])
+                self.assertEqual(report["exit"]["reason"], "the script had to terminate the process: it did not end by itself")
+                self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["exit"])
+                self.assertIn("  exit        FAIL  the script had to terminate the process: it did not end by itself\n", gate.format_report(report))
+        # Run 50378640944: the build without the exit patch, its record. The process was alive
+        # after every marker, so nothing names an end and the stage fails on the record first.
+        report = evaluate(boot="\n".join(BOOT_LINES) + "\n", run_record=TERMINATED_RECORD)
+        self.assertEqual(report["exit"]["reason"], "the script had to terminate the process: it did not end by itself")
+        self.assertIsNone(report["exit"]["run_return"])
+        self.assertIsNone(report["exit"]["launcher_return"])
+        self.assertEqual(report["run"]["wait"], WAIT_IDLE.strip())
+        self.assertFalse(evaluate(boot="\n".join(BOOT_LINES) + "\n")["exit"]["passed"])
+
+    def test_run_record_without_an_end_line_fails_the_exit_stage(self) -> None:
+        record = "\n".join(line for line in RUN_RECORD.splitlines() if not line.startswith("the process ")) + "\n"
+        self.assertNotEqual(record, RUN_RECORD)
+        report = evaluate(run_record=record)
+        self.assertEqual(report["exit"]["reason"], "run.txt does not say how the process ended")
+        self.assertFalse(report["exit"]["passed"])
+        self.assertFalse(report["passed"])
+        self.assertEqual(gate.evaluate_exit(gate.CONTENT_FREE, boot_text(), "")["reason"], "run.txt does not say how the process ended")
+        self.assertFalse(gate.evaluate_exit(gate.LIFECYCLE, lifecycle_boot_text(), "")["passed"])
+        # Only the line of the script counts, not a line that carries its words.
+        for line in ("x" + ENDED, ENDED + " x", "# " + ENDED, ENDED.upper()):
+            with self.subTest(line=line):
+                self.assertFalse(gate.evaluate_exit(gate.CONTENT_FREE, boot_text(), line + "\n")["ended_by_itself"])
+        # The last word of the script about the end is the one read.
+        both = ENDED + "\n" + TERMINATED + "\n"
+        self.assertEqual(gate.evaluate_exit(gate.CONTENT_FREE, boot_text(), both)["reason"], "the script had to terminate the process: it did not end by itself")
+
+    def test_content_free_exit_needs_the_returned_values(self) -> None:
+        # The process ended, and boot_diag.log names no end the profile accepts. The stage
+        # reads the lines in the order the start wrote them: the fatal paths, the return of
+        # the run, the return of launchermain().
+        for boot, reason in (
+            ("\n".join(BOOT_LINES) + "\n", "steamApplication.Run() returned nothing (expected -1: the missing gameinfo.txt ends the run)"),
+            ("\n".join(BOOT_LINES + ("steamApplication.Run() returned -1",)) + "\n", "the process ended without the return of launchermain(): boot_diag.log names no end"),
+            ("\n".join(BOOT_LINES + ("steamApplication.Run() returned 0", LAUNCHER_RETURN_LINE)) + "\n", "steamApplication.Run() returned 0 (expected -1: the missing gameinfo.txt ends the run)"),
+            ("\n".join(BOOT_LINES + ("steamApplication.Run() returned -1", "launchermain() returned 3 -- ending the process")) + "\n", "the process ended by itself: LauncherMain() returned 3 after steamApplication.Run() returned -1"),
+        ):
+            with self.subTest(last=boot.splitlines()[-1]):
+                report = evaluate(boot=boot)
+                self.assertEqual(report["exit"]["reason"], reason)
+                self.assertEqual(report["exit"]["passed"], reason.startswith("the process ended by itself: "))
+                self.assertEqual(report["passed"], report["exit"]["passed"])
+                self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], [] if report["exit"]["passed"] else ["exit"])
+        # The last return of a restart loop (LauncherMain() runs the group again behind
+        # INIT_RESTART/RUN_RESTART) is the one read: every marker of the second pass is found.
+        restarted = "\n".join(BOOT_LINES + (RUN_RETURN_LINE, *BOOT_LINES[9:], "steamApplication.Run() returned 0", "launchermain() returned 1 -- ending the process")) + "\n"
+        report = evaluate(boot=restarted)
+        self.assertTrue(report["boot"]["passed"])
+        self.assertEqual((report["exit"]["run_return"], report["exit"]["launcher_return"]), (0, 1))
+        self.assertEqual(report["exit"]["reason"], "steamApplication.Run() returned 0 (expected -1: the missing gameinfo.txt ends the run)")
+        # A fatal error in the content-free start is another path than the missing gameinfo.txt.
+        report = evaluate(boot="\n".join(BOOT_LINES + (SYS_ERROR_LINE,)) + "\n")
+        self.assertFalse(report["exit"]["passed"])
+        self.assertEqual(report["exit"]["reason"], "a fatal error ended the start: Sys_Error: " + CLIENT_ERROR)
+        # The stage does not depend on the crash reports: that is the stability stage.
+        self.assertTrue(evaluate(crash="x.ips\n")["exit"]["passed"])
+        self.assertFalse(evaluate(crash="x.ips\n")["passed"])
+
+    def test_lifecycle_exit_accepts_a_fatal_end_or_a_failed_return(self) -> None:
+        # Sys_Error_Internal() writes the kind in front of the text; the spew hook of the
+        # launcher its own marker.
+        for line, kind in (
+            (SYS_ERROR_LINE, "Sys_Error"),
+            ("Sys_Exit: quit", "Sys_Exit"),
+            ("Error() ends the process: no -defaultgamedir or -game specified.", "Error() ends the process"),
+        ):
+            with self.subTest(line=line):
+                report = lifecycle(boot="\n".join(BOOT_LINES + (line,)) + "\n")
+                self.assertTrue(report["exit"]["passed"], report["exit"]["reason"])
+                self.assertEqual(report["exit"]["reason"], f"the process ended by itself: {kind}: " + line.split(": ", 1)[1])
+                self.assertEqual(report["exit"]["fatal"], [{"kind": kind, "lines": [line.split(": ", 1)[1]]}])
+                self.assertTrue(report["passed"])
+        # A return other than 0 from LauncherMain() says the start failed.
+        for value in (-1, 1, 100):
+            with self.subTest(value=value):
+                boot = "\n".join(BOOT_LINES + (f"steamApplication.Run() returned {value}", f"launchermain() returned {value} -- ending the process")) + "\n"
+                report = lifecycle(boot=boot)
+                self.assertTrue(report["exit"]["passed"])
+                self.assertEqual(report["exit"]["reason"], f"the process ended by itself: LauncherMain() returned {value}")
+                self.assertEqual((report["exit"]["launcher_return"], report["exit"]["run_return"]), (value, value))
+                self.assertTrue(report["passed"])
+        # The return of 0 without a fatal error is a start that gave up: a failed ModInit()
+        # makes RunListenServer() return RUN_OK and LauncherMain() return 0.
+        report = lifecycle(boot=boot_text())
+        self.assertFalse(report["exit"]["passed"])
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["exit"]["launcher_return"], 0)
+        self.assertEqual(report["exit"]["reason"], "LauncherMain() returned 0 without a fatal error: without game content the engine cannot have run and quit, so this is a start that gave up and was reported as a clean end")
+        # The return of the run alone does not count, and neither does an end without a marker.
+        for boot in ("\n".join(BOOT_LINES + (RUN_RETURN_LINE,)) + "\n", "\n".join(BOOT_LINES) + "\n"):
+            with self.subTest(last=boot.splitlines()[-1]):
+                report = lifecycle(boot=boot)
+                self.assertFalse(report["exit"]["passed"])
+                self.assertEqual(report["exit"]["reason"], "the process ended without a marker: neither a fatal Sys_Error/Sys_Exit/Error() nor a return from launchermain()")
+        # A fatal error wins over the return value behind it.
+        report = lifecycle(boot="\n".join(BOOT_LINES + (SYS_ERROR_LINE, LAUNCHER_RETURN_LINE)) + "\n")
+        self.assertTrue(report["exit"]["passed"])
+        self.assertEqual(report["exit"]["reason"], "the process ended by itself: Sys_Error: " + CLIENT_ERROR)
+
+    def test_fatal_text_keeps_the_lines_it_continues_on(self) -> None:
+        block = {"kind": "Sys_Error", "lines": ["Engine Error", "second line of the error", "third line"]}
+        boot = "\n".join(BOOT_LINES + ("Sys_Error: Engine Error", "second line of the error", "third line")) + "\n"
+        self.assertEqual(gate.fatal_blocks(boot), [block])
+        # The message ends at its empty line.
+        self.assertEqual(gate.fatal_blocks(boot + "\nwritten behind the message\n"), [block])
+        # The entry of the next start ends the block, and so does a return line.
+        self.assertEqual(gate.fatal_blocks(boot + "--- main() entered, pid=77 ---\n"), [block])
+        self.assertEqual(gate.fatal_blocks("\n".join(BOOT_LINES + ("Sys_Error: Engine Error", LAUNCHER_RETURN_LINE)) + "\n"), [{"kind": "Sys_Error", "lines": ["Engine Error"]}])
+        # fatal_blocks() reads one start: evaluate() hands it the last entry of the file, so the
+        # fatal error of an older start is not the end of the start under test.
+        stale = lifecycle_boot_text() + "--- main() entered, pid=77 ---\n"
+        self.assertEqual(gate.fatal_blocks(stale), [{"kind": "Sys_Error", "lines": [CLIENT_ERROR]}])
+        report = lifecycle(boot=stale)
+        self.assertEqual(report["exit"]["fatal"], [])
+        self.assertFalse(report["exit"]["passed"])
+        self.assertEqual(report["exit"]["reason"], "the process ended without a marker: neither a fatal Sys_Error/Sys_Exit/Error() nor a return from launchermain()")
+        # Two entries without a dialog between them belong to one start (a re-exec): the fatal
+        # line behind the second entry is read.
+        reexec = "--- main() entered, pid=77 ---\n" + REEXEC_CALL_LINE + "\n--- main() entered, pid=78 ---\nSys_Error: first\n"
+        self.assertEqual(gate.fatal_blocks(gate.last_run(reexec)), [{"kind": "Sys_Error", "lines": ["first"]}])
+        self.assertEqual(evaluate(boot=reexec)["exit"]["reason"], "a fatal error ended the start: Sys_Error: first")
+        # The line is not cut at the first colon, and a marker in the middle of a line is none.
+        self.assertEqual(gate.fatal_blocks("Sys_Error: a: b\n"), [{"kind": "Sys_Error", "lines": ["a: b"]}])
+        self.assertEqual(gate.fatal_blocks(" ##### Sys_Error: printed by the minidump branch\n"), [])
+        # Several fatal lines: the first names the end, the report lists them all, and the
+        # second is not read as a continuation of the first.
+        report = lifecycle(boot="\n".join(BOOT_LINES + ("Sys_Exit: first end", "Sys_Error: second end")) + "\n")
+        self.assertEqual(report["exit"]["fatal"], [{"kind": "Sys_Exit", "lines": ["first end"]}, {"kind": "Sys_Error", "lines": ["second end"]}])
+        self.assertEqual(report["exit"]["reason"], "the process ended by itself: Sys_Exit: first end")
+        self.assertIn("  fatal text:\n      Sys_Exit: first end\n      Sys_Error: second end\n", gate.format_report(report))
+        # At most FATAL_LINES lines of continuation, each cut to TEXT_LIMIT.
+        nine = "\n".join("line %d" % index for index in range(1, 10))
+        self.assertEqual(len(gate.fatal_blocks("Error() ends the process: start\n" + nine + "\n")[0]["lines"]), 1 + gate.FATAL_LINES)
+        self.assertEqual(len(gate.fatal_blocks("Sys_Error: " + "x" * 500)[0]["lines"][0]), gate.TEXT_LIMIT)
+        self.assertEqual(gate.fatal_blocks(""), [])
+
+    def test_console_exit_status_is_reported_not_judged(self) -> None:
+        stage = evaluate(run_record=RUN_RECORD.replace("console_exit_status=0\n", "console_exit_status=100\n"))["exit"]
+        self.assertEqual(stage["console_exit_status"], 100)
+        self.assertTrue(stage["passed"])
+        for value in ("", "unknown", "exit status"):
+            with self.subTest(value=value):
+                record = RUN_RECORD.replace("console_exit_status=0\n", "console_exit_status=" + value + "\n")
+                self.assertIsNone(evaluate(run_record=record)["exit"]["console_exit_status"])
+        self.assertIsNone(evaluate(run_record="")["exit"]["console_exit_status"])
+        # The status is read from the record alone, whatever else the record says; a negative
+        # one (the number of a signal) is a number as well, and the last value is the one read.
+        self.assertEqual(evaluate(run_record="console_exit_status=0")["exit"]["console_exit_status"], 0)
+        self.assertEqual(evaluate(run_record="console_exit_status=-15\n")["exit"]["console_exit_status"], -15)
+        self.assertEqual(evaluate(run_record=RUN_RECORD + "console_exit_status=100\n")["exit"]["console_exit_status"], 100)
+
+
+class SimulatorRuntimeLifecycleProfileTest(unittest.TestCase):
+    def test_synthetic_lifecycle_evidence_matches_the_profile(self) -> None:
+        self.assertEqual(
+            gate.PROFILES,
+            {
+                gate.CONTENT_FREE: ("bundle", "boot", "angle", "terminal", "exit", "stability"),
+                gate.LIFECYCLE: ("bundle", "boot", "angle", "gameinfo", "exit", "stability"),
+            },
+        )
+        # The lifecycle console is the content-free one up to the renderer, without the
+        # gameinfo.txt complaint and with what the fixture lets the engine report instead.
+        self.assertEqual(LIFECYCLE_CONSOLE_LINES[: len(CONSOLE_LINES) - 2], CONSOLE_LINES[:-2])
+        self.assertNotIn("gameinfo.txt", lifecycle_console_text())
+        self.assertEqual(lifecycle_console_text().count(gate.BASE_DIR_MARKER), 1)
+        self.assertNotIn(gate.BASE_DIR_MARKER, console_text())
+        self.assertIn(CLIENT_ERROR, SYS_ERROR_LINE)
+        self.assertNotIn(gate.MAIN_ENTRY, lifecycle_boot_text()[len(gate.MAIN_ENTRY):])
+        self.assertEqual(LIFECYCLE_RECORD.count("gameinfo_fixture "), 1)
+        # The markers of the fatal paths are the ones the patch writes.
+        self.assertEqual(gate.FATAL_MARKERS, ("Sys_Error: ", "Sys_Exit: ", "Error() ends the process: "))
+        for marker in gate.FATAL_MARKERS:
+            self.assertNotIn(marker, boot_text())
+
+    def test_lifecycle_run_that_ended_in_a_fatal_error_passes(self) -> None:
+        report = lifecycle(timestamped_log=TIMESTAMPED_LOG)
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["profile"], gate.LIFECYCLE)
+        self.assertEqual(report["stages"], ["bundle", "boot", "angle", "gameinfo", "exit", "stability"])
+        for stage in report["stages"]:
+            self.assertTrue(report[stage]["passed"], stage)
+        self.assertNotIn("terminal", report)
+        fixture = f"gameinfo_fixture installed hl2/gameinfo.txt sha256={GAMEINFO_SHA256}"
+        self.assertEqual(report["gameinfo"], {"base_dir": BASE_DIR_LINE[len(gate.BASE_DIR_MARKER):], "message": None, "fixture": fixture, "passed": True})
+        self.assertEqual(report["exit"]["reason"], "the process ended by itself: Sys_Error: " + CLIENT_ERROR)
+        self.assertEqual(report["exit"]["fatal"], [{"kind": "Sys_Error", "lines": [CLIENT_ERROR]}])
+        self.assertIsNone(report["exit"]["launcher_return"])
+        self.assertIsNone(report["exit"]["run_return"])
+        self.assertEqual(report["app_system_stages"], list(APP_SYSTEM_LINES))
+        self.assertEqual(report["timestamped_log"], list(TIMESTAMPED_LINES))
+        self.assertEqual(report["run"]["autostart_args"], "-gl_dump_strings -nomessagebox -nominidumps -profile")
+        self.assertEqual(report["run"]["wait"], "wait ended after 75s: the process ended")
+        # The renderer stage is the one of the content-free profile: the same start.
+        self.assertEqual(report["angle"], evaluate()["angle"])
+        self.assertEqual(report["boot"]["markers"], evaluate()["boot"]["markers"])
+        text = gate.format_report(report)
+        self.assertIn("Simulator runtime gate: PASSED\n", text)
+        self.assertIn(f"  gameinfo    PASS  {BASE_DIR_LINE}\n      fixture: {fixture}\n", text)
+        self.assertIn("  exit        PASS  the process ended by itself: Sys_Error: " + CLIENT_ERROR + "\n", text)
+        self.assertIn("  fatal text:\n      Sys_Error: " + CLIENT_ERROR + "\n", text)
+        self.assertIn("  app system stages:\n" + "".join("      " + line + "\n" for line in APP_SYSTEM_LINES), text)
+        self.assertIn("  timestamped log:\n" + "".join("      " + line + "\n" for line in TIMESTAMPED_LINES), text)
+        self.assertNotIn("gameinfo.txt requirement", text)
+        # Without -profile there is no timestamped.log: reported as none, not judged.
+        self.assertEqual(lifecycle()["timestamped_log"], [])
+
+    def test_gameinfo_stage_needs_the_base_directory_and_no_missing_gameinfo_message(self) -> None:
+        # No "filesystem BaseDir:" anywhere: the engine never got to load the search paths.
+        console = "\n".join(CONSOLE_LINES[:-2]) + "\n"
+        report = lifecycle(console=console)
+        self.assertFalse(report["gameinfo"]["passed"])
+        self.assertIsNone(report["gameinfo"]["base_dir"])
+        self.assertFalse(report["passed"])
+        for stage in ("bundle", "boot", "angle", "exit", "stability"):
+            self.assertTrue(report[stage]["passed"], stage)
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["gameinfo"])
+        self.assertIn("  gameinfo    FAIL  the engine did not report its base directory: filesystem BaseDir: NOT FOUND", gate.format_report(report))
+        # The line goes through the spew hook as well, so it may have reached engine.log only.
+        report = lifecycle(console=console, engine_log=BASE_DIR_LINE + "\n")
+        self.assertTrue(report["gameinfo"]["passed"])
+        self.assertEqual(report["gameinfo"]["base_dir"], BASE_DIR_LINE[len(gate.BASE_DIR_MARKER):])
+        # The complaint of the content-free start means the fixture was not found. The report
+        # carries the part of the line the pattern matched: the message without its path.
+        for line, message in (
+            ("Setup file 'gameinfo.txt' doesn't exist in subdirectory 'hl2'.", "Setup file 'gameinfo.txt' doesn't exist in subdirectory 'hl2'."),
+            ("/Documents/hl2/gameinfo.txt is missing.", "gameinfo.txt is missing."),
+        ):
+            with self.subTest(line=line):
+                report = lifecycle(console=lifecycle_console_text() + line + "\n")
+                self.assertFalse(report["gameinfo"]["passed"])
+                self.assertEqual(report["gameinfo"]["message"], message)
+                self.assertEqual(report["gameinfo"]["base_dir"], BASE_DIR_LINE[len(gate.BASE_DIR_MARKER):])
+                self.assertEqual(report["gameinfo"]["fixture"], f"gameinfo_fixture installed hl2/gameinfo.txt sha256={GAMEINFO_SHA256}")
+                self.assertIn("; " + message + "\n", gate.format_report(report))
+        report = lifecycle(engine_log="Setup file 'gameinfo.txt' doesn't exist in subdirectory 'hl2'.\n")
+        self.assertFalse(report["gameinfo"]["passed"])
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["gameinfo"])
+        # A line that merely mentions gameinfo.txt is not the complaint.
+        report = lifecycle(console=lifecycle_console_text() + "Loading gameinfo.txt from hl2\n")
+        self.assertTrue(report["gameinfo"]["passed"])
+        # The record of the fixture is information: the stage judges the engine, not the record.
+        self.assertIsNone(lifecycle(run_record=RUN_RECORD)["gameinfo"]["fixture"])
+        self.assertTrue(lifecycle(run_record=RUN_RECORD)["gameinfo"]["passed"])
+        not_installed = "gameinfo_fixture not installed: Documents directory not present before the start"
+        report = lifecycle(run_record=RUN_RECORD + not_installed + "\n")
+        self.assertEqual(report["gameinfo"]["fixture"], not_installed)
+        self.assertIn("      fixture: " + not_installed + "\n", gate.format_report(report))
+        self.assertIn("      fixture: run.txt does not say whether a gameinfo.txt was installed\n", gate.format_report(lifecycle(run_record=RUN_RECORD)))
+
+    def test_lifecycle_boot_and_renderer_defects_fail_their_stages(self) -> None:
+        # The defects of the content-free profile fail the same stages here.
+        report = lifecycle(boot=lifecycle_boot_text().replace("SetShaderAPI() returned\n", ""))
+        self.assertFalse(report["boot"]["passed"])
+        self.assertEqual(failing_markers(report["boot"]), ["SetShaderAPI() returned"])
+        self.assertTrue(report["gameinfo"]["passed"])
+        self.assertTrue(report["exit"]["passed"])
+        report = lifecycle(console=lifecycle_console_text().replace("DIAG: SDL_GL_SwapWindow #2 returned\n", ""))
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["angle"])
+        report = lifecycle(build_version=BUILD_VERSION.replace("platform IOSSIMULATOR", "platform IOS"))
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["bundle"])
+        report = lifecycle(crash="hl2_launcher.ips\n")
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["stability"])
+        # The unattended start is recorded in the console: the device log adds nothing here.
+        report = lifecycle(system_log="")
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], [])
+        self.assertIn(gate.UNATTENDED_MARKER, lifecycle_console_text())
+
+    def test_main_evaluates_the_lifecycle_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, text in {
+                "build-version.txt": BUILD_VERSION,
+                "boot_diag.log": lifecycle_boot_text(),
+                "console.txt": lifecycle_console_text(),
+                "system-log.txt": SYSTEM_LOG,
+                "crash-reports.txt": "",
+                "run.txt": LIFECYCLE_RECORD,
+                "timestamped.log": TIMESTAMPED_LOG,
+            }.items():
+                (root / name).write_text(text, encoding="utf-8")
+            output = root / "gate" / "report.json"
+            arguments = ["check_simulator_runtime.py"]
+            for option, name in (
+                ("--build-version", "build-version.txt"),
+                ("--boot-diag", "boot_diag.log"),
+                ("--console", "console.txt"),
+                ("--system-log", "system-log.txt"),
+                ("--crash-reports", "crash-reports.txt"),
+                ("--run-record", "run.txt"),
+                ("--timestamped-log", "timestamped.log"),
+                ("--output", str(output)),
+            ):
+                arguments += [option, str(root / name)]
+            original_argv = gate.sys.argv
+            try:
+                gate.sys.argv = [*arguments[:1], "--profile", "lifecycle", *arguments[1:]]
+                printed = io.StringIO()
+                with contextlib.redirect_stdout(printed):
+                    self.assertEqual(gate.main(), 0)
+                report = json.loads(output.read_text(encoding="utf-8"))
+                self.assertEqual(report["profile"], gate.LIFECYCLE)
+                self.assertTrue(report["passed"])
+                self.assertEqual(report["inputs"]["timestamped_log"], "read")
+                self.assertEqual(report["inputs"]["engine_log"], "not provided")
+                self.assertIn("  gameinfo    PASS  " + BASE_DIR_LINE + "\n", printed.getvalue())
+                # The same evidence judged as content-free (the default profile): the
+                # gameinfo.txt requirement was not reported, and a fatal error is not the end
+                # that profile expects.
+                gate.sys.argv = [*arguments[:1], *arguments[1:]]
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(gate.main(), 1)
+                report = json.loads(output.read_text(encoding="utf-8"))
+                self.assertEqual(report["profile"], gate.CONTENT_FREE)
+                self.assertFalse(report["terminal"]["passed"])
+                self.assertFalse(report["exit"]["passed"])
+                # --profile is a choice.
+                gate.sys.argv = [*arguments[:1], "--profile", "other", *arguments[1:]]
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+                    gate.main()
+                self.assertEqual(stopped.exception.code, 2)
             finally:
                 gate.sys.argv = original_argv
 

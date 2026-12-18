@@ -332,6 +332,7 @@ class RootCauseFactsTest(unittest.TestCase):
         cls.interface = pinned("show", "HEAD:tier1/interface.cpp")
         cls.filesystem_init = pinned("show", "HEAD:public/filesystem_init.cpp")
         cls.wscript = pinned("show", "HEAD:wscript")
+        cls.platform = pinned("show", "HEAD:public/tier0/platform.h")
 
     def test_the_loader_needs_the_egl_handle(self) -> None:
         sdlmgr = self.sdlmgr
@@ -375,21 +376,36 @@ class RootCauseFactsTest(unittest.TestCase):
         self.assertLess(window, sdlmgr.index(b"gGL = GetOpenGLEntryPoints(VoidFnPtrLookup_GlMgr);"))
         self.assertIn(b"\nconst int kBogusSwapInterval = INT_MAX;\n", sdlmgr[:constructor])
 
-    def test_neither_working_directory_of_the_engine_holds_the_frameworks(self) -> None:
+    def test_the_working_directory_of_the_engine_does_not_hold_the_frameworks(self) -> None:
         # IOS_LaunchDialog() makes Documents of the app container the working directory.
         self.assertIn(b"[[NSFileManager defaultManager] changeCurrentDirectoryPath:workingDir];", self.launchdiag)
         self.assertIn(b"NSString *workingDir = [NSString stringWithUTF8String:docsDir];", self.launchdiag)
         self.assertIn(b"NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)", self.launchdiag)
-        # LauncherMain() then makes the directory of the executable the working directory, before the
-        # AppSystem group (and with it CSDLMgr::Init()) starts: that is the directory of the bare name.
+        # LauncherMain() then calls _chdir( GetBaseDirectory() ) before the AppSystem group (and with
+        # it CSDLMgr::Init()) starts, but that changes nothing on iOS: GetBaseDirectory() returns
+        # g_szBasedir, which UTIL_ComputeBaseDir() leaves empty, because GetExecutableName() has no
+        # implementation outside WIN32 and the iOS starts pass no -basedir. chdir() receives an empty
+        # path, the working directory stays Documents, and that is the directory of the bare name.
         launcher = self.launcher
         chdir = b"\t_chdir( GetBaseDirectory() );\n"
         run = b'BOOTDIAG2( "About to call steamApplication.Run()" );'
         self.assertEqual(launcher.count(chdir), 1)
         self.assertLess(launcher.index(b"DLL_EXPORT int LauncherMain( int argc, char **argv )\n"), launcher.index(chdir))
         self.assertLess(launcher.index(chdir), launcher.index(run))
-        self.assertIn(b"\treturn g_szBasedir;\n", launcher)
-        self.assertIn(b"if ( !g_szBasedir[0] && GetExecutableName( g_szBasedir, sizeof( g_szBasedir ) ) )\n", launcher)
+        self.assertIn(
+            b"char *GetBaseDirectory( void )\n{\n#ifdef ANDROID\n\treturn getenv(\"VALVE_GAME_PATH\");\n#else\n\treturn g_szBasedir;\n#endif\n}\n",
+            launcher,
+        )
+        self.assertIn(b"void UTIL_ComputeBaseDir()\n{\n\tg_szBasedir[0] = 0;\n", launcher)
+        self.assertEqual(launcher.count(b"\tUTIL_ComputeBaseDir();\n"), 1)
+        self.assertLess(launcher.index(b"\tUTIL_ComputeBaseDir();\n"), launcher.index(chdir))
+        self.assertIn(
+            b"bool GetExecutableName( char *out, int outSize )\n{\n#ifdef WIN32\n"
+            b"\tif ( !::GetModuleFileName( ( HINSTANCE )GetModuleHandle( NULL ), out, outSize ) )\n"
+            b"\t{\n\t\treturn false;\n\t}\n\treturn true;\n#else\n\treturn false;\n#endif\n}\n",
+            launcher,
+        )
+        self.assertIn(b"#define _chdir chdir\n", self.platform)
         # APP_LIB_PATH is the bundle directory and is exported before the engine starts.
         self.assertIn(b"strcpy(exec_dir, IOS_GetExecDir());\n\tsetenv(\"APP_LIB_PATH\", exec_dir, 1);\n", self.launchdiag)
         self.assertIn(b"dir = [[[NSBundle mainBundle] bundleURL] fileSystemRepresentation];", self.launchdiag)

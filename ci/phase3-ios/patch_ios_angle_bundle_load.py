@@ -7,10 +7,13 @@
     l_egl = dlopen("libEGL.framework/libEGL", RTLD_LAZY);
 
 A path like that is relative: dyld resolves it against the working directory of the process,
-never against the application bundle. On iOS ``IOS_LaunchDialog()`` makes ``Documents`` of the
-app container the working directory and ``LauncherMain()`` later changes it to the directory of
-the executable (``launcher/launcher.cpp:1539``), which is where ``CSDLMgr::Init()`` runs; the
-frameworks are in neither of them, they are embedded in ``<bundle>/Frameworks``
+never against the application bundle. On iOS that is ``Documents`` of the app container, made the
+working directory by ``IOS_LaunchDialog()`` (``launcher_main/ios/Launchdiag.m``). The
+``_chdir( GetBaseDirectory() )`` of ``LauncherMain()`` (``launcher/launcher.cpp:1539``), executed
+before ``CSDLMgr::Init()``, does not change it: ``GetBaseDirectory()`` returns ``g_szBasedir``,
+which stays empty because ``GetExecutableName()`` has no implementation outside ``WIN32`` and the
+iOS starts pass no ``-basedir``, so ``chdir()`` receives an empty path and fails. The frameworks are
+not in ``Documents``, they are embedded in ``<bundle>/Frameworks``
 (``scripts/ios/package-ipa.sh``). When the load fails, ``_glGetProcAddress`` stays NULL (it is
 assigned only for an open library) and the three ``dlsym(l_egl, ...)`` calls that follow receive
 a NULL handle; no GL entry point gets resolved, and the first required one is reported by
@@ -44,11 +47,12 @@ INIT_DEFINITION = b"InitReturnVal_t CSDLMgr::Init()\n{\n"
 HELPER = b"""#ifdef IOS
 // The ANGLE frameworks are embedded in <bundle>/Frameworks; scripts/ios/package-ipa.sh rewrites
 // their install names to @rpath/libEGL.framework/libEGL, which is how this library links to them.
-// dyld resolves the bare framework name handed to dlopen() against the working directory: first
-// the Documents directory (launcher_main/ios/Launchdiag.m), then the directory of the executable
-// (LauncherMain() in launcher/launcher.cpp, before CSDLMgr::Init() runs). The frameworks are in
-// neither, so the bare name does not reach the embedded copy: _glGetProcAddress stayed NULL and
-// CreateHiddenGameWindow() could not resolve a single GL entry point.
+// dyld resolves the bare framework name handed to dlopen() against the working directory, which
+// on iOS is the Documents directory of the app container (launcher_main/ios/Launchdiag.m): the
+// _chdir( GetBaseDirectory() ) of LauncherMain() changes nothing there, GetBaseDirectory() is
+// empty outside WIN32. The frameworks are not in Documents, so the bare name does not reach the
+// embedded copy: without a loaded handle _glGetProcAddress stays NULL and
+// CreateHiddenGameWindow() cannot resolve a single GL entry point.
 // APP_LIB_PATH is the bundle directory, exported by IOS_LaunchDialog(). The bare name stays as the
 // fallback for a tree whose working directory really holds the frameworks.
 static void *IOS_OpenFrameworkLibrary( const char *name )
