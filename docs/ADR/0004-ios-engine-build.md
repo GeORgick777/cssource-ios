@@ -47,3 +47,39 @@ packaging, but the full engine has not yet been proven on the project runner.
 - documented first compiler failure and fix, if applicable;
 - then add a real tier0 dependency/build target rather than expanding directly
   to the complete game.
+
+## Дополнение 2026-12-18: game target и диагностика полной линковки
+
+Renderer Link Gate (M1B-B) собирает полный upstream граф через
+`scripts/ios/package-ipa.sh` (`./waf configure --ios --togles --angle
+--build-games=$GAME`). Факты, установленные по pinned tree и логам:
+
+- Upstream `.github/workflows/ios-build.yml` предлагает только `portal` и
+  `portal2`; `hl2` (в run `49007239589` проверен до линковки server) и
+  `cstrike` в iOS конфигурации upstream не собираются. VScript (`g_pScriptVM`,
+  `CBaseEntity::GetScriptDesc()`) — Portal back-port в shared server-коде, его
+  исходники в дереве отсутствуют.
+- Run `49007239589`: 1834 translation units, 30 целей слинкованы (включая
+  `libengine.dylib`, `libtogl.dylib`, `libclient.dylib`), `libserver.dylib` —
+  2 undefined VScript symbols, 342 задачи из 2207 не выполнялись.
+
+Решение:
+
+1. Non-Portal target строятся без VScript VM: Portal-специфичный код
+   компилируется только под `PORTAL2` (`ci/phase3-ios/patch_non_portal_vscript.py`,
+   `patch_vscript_guard.py`, `patch_point_template_portal_apis.py`). Фиктивные
+   определения `g_pScriptVM`/`GetScriptDesc` и NULL-подмена VM не допускаются.
+2. `push` собирает `hl2` — upstream default и сравнимый baseline;
+   `workflow_dispatch` с `game: cstrike` собирает target проекта на том же
+   commit. Gate считается пройденным, когда линкуются оба target.
+3. `./waf build --keep` (`patch_waf_continue_on_error.py`): waf выполняет все
+   задачи, не зависящие от упавших, печатает все ошибки и остаётся с non-zero
+   exit, поэтому один macOS run заменяет несколько итераций «по одной ошибке».
+4. Общая `concurrency` group `ios-macos-build` в renderer и Phase 3 workflows
+   сериализует тяжёлые macOS jobs: один push триггерит оба, при `697028a5` они
+   выполнялись одновременно. Docs-изменения не триггерят renderer-сборку.
+
+Последствия: успешная линковка отдельных библиотек (включая `libclient.dylib`)
+не считается доказательством готовности движка или игры; критерием остаются
+полная линковка `hl2` и `cstrike` без unresolved symbols, затем — runtime gates
+M1B-C/D/E.

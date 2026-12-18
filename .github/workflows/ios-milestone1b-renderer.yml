@@ -2,12 +2,30 @@ name: iOS Milestone 1B renderer dependency and engine build
 
 on:
   workflow_dispatch:
+    inputs:
+      game:
+        description: >-
+          Game target passed to package-ipa.sh as GAME (waf --build-games).
+          Push runs always build hl2, the upstream default and the comparison baseline;
+          select cstrike to build the project target on the same commit.
+        type: choice
+        options:
+          - hl2
+          - cstrike
+        default: hl2
   push:
     paths:
       - ".github/workflows/ios-milestone1b-renderer.yml"
       - "ci/phase3-ios/**"
-      - "docs/MILESTONE_1B_RENDERER_BRINGUP.md"
-      - "docs/ADR/0006-ios-renderer-backend.md"
+
+# Documentation changes cannot change the build result, so they do not trigger this
+# macOS job. The group is shared with ios-phase3-bootstrap.yml: a push that triggers
+# both macOS workflows runs them one after another, never at the same time. A run in
+# progress is never cancelled; at most one newer run waits and older waiting runs are
+# dropped.
+concurrency:
+  group: ios-macos-build
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -71,6 +89,7 @@ jobs:
           python3 ci/phase3-ios/patch_devshot_local_player.py "$upstream"
           python3 ci/phase3-ios/patch_point_template_portal_apis.py "$upstream"
           python3 ci/phase3-ios/patch_non_portal_vscript.py "$upstream"
+          python3 ci/phase3-ios/patch_waf_continue_on_error.py "$upstream"
           python3 ci/phase3-ios/audit_renderer_backend.py "$upstream" \
             --output build/phase3/renderer-backend-audit.json \
             | tee build/phase3/logs/renderer-backend-audit.txt
@@ -94,10 +113,13 @@ jobs:
 
       - name: Build pinned Source AppSystems and renderer for iPhoneOS
         shell: bash
+        env:
+          GAME: ${{ github.event.inputs.game || 'hl2' }}
         run: |
           set -euxo pipefail
           upstream=build/source-engine-ios-render-build
           angle=build/phase3/angle/iphoneos
+          echo "GAME=$GAME" | tee build/phase3/logs/source-engine-game.txt
           mkdir -p "$upstream/thirdparty/angle/include" "$upstream/Frameworks"
           cp -R "$angle/include/." "$upstream/thirdparty/angle/include/"
           cp -R "$angle/libEGL.framework" "$upstream/Frameworks/"

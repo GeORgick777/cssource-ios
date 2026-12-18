@@ -38,6 +38,24 @@ inventory is source analysis, not a substitute for compile/link or Simulator
 runtime evidence. Overall current gate statuses are in
 `docs/MILESTONE_1B_FINAL_RESULTS.md`.
 
+Workflow запускается по `push`, меняющему сам workflow или `ci/phase3-ios/**`,
+и вручную; изменения docs сборку не триггерят. `push` всегда собирает upstream
+default `hl2` (baseline для сравнения с run `49007239589`), target проекта
+собирается вручную на том же commit:
+
+```bash
+gh workflow run ios-milestone1b-renderer.yml --repo GeORgick777/cssource-ios --ref main -f game=cstrike
+gh run list --repo GeORgick777/cssource-ios --workflow ios-milestone1b-renderer.yml
+```
+
+Renderer и Phase 3 workflows используют общую concurrency group `ios-macos-build`
+(выполняемый run не отменяется, ждёт не более одного нового run, новый run заменяет
+ожидающий), поэтому ручной запуск допустим только когда ни один run не выполняется
+и не ждёт. Сборка идёт с
+`./waf build --keep` (`ci/phase3-ios/patch_waf_continue_on_error.py`): один run
+сообщает все независимые compile/link ошибки и при наличии любой из них
+завершается с ошибкой.
+
 ## GitHub Actions
 
 The supported Phase 1.2 entry point is:

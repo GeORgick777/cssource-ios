@@ -12,13 +12,13 @@ external prerequisite prevents the step.
 | Source tier0 library | `ci/tier0-ios/build_tier0.sh`, POSIX/iOS upstream units | **VERIFIED** compile/archive/link | Phase 2 run `48978700981` |
 | Source vstdlib boundary | `cvar.cpp`, `KeyValuesSystem.cpp`, `random.cpp` | **VERIFIED** compile/archive/link | Phase 2 run `48978700981` |
 | Engine Core link probe | Real Tier1 + Tier0 + vstdlib archives | **VERIFIED** arm64 executable link | Phase 2 run `48978700981` |
-| SDL2 | Upstream iOS dependency scripts/framework path | Requires separate dependency build | **NOT STARTED** |
-| ANGLE/EGL/GLES | Upstream `scripts/ios/fetch-angle.sh`, `package-ipa.sh` | Framework supply chain and link require verification | **NOT STARTED** |
+| SDL2 | Upstream iOS dependency scripts/framework path | **VERIFIED**: iPhoneOS+Simulator ARM64 static archives and XCFramework (run `49001400422`); `SDL2.framework` for the engine built by upstream `build-deps.sh` (run `49007239589`) | Renderer Link Gate continues |
+| ANGLE/EGL/GLES | Upstream `scripts/ios/fetch-angle.sh`, `package-ipa.sh` | **VERIFIED (asset + Mach-O on macOS, run `49007239589`)**: hashes, license, platform, arm64, load commands; runtime and deployment-target (16.0 vs 12.0) behaviour not verified | Not yet linked into a running engine |
 | UIKit lifecycle | `ios/CSSourceIOS` UIKit host | Bootstrap lifecycle launched twice in iOS Simulator | **VERIFIED** run `48989373764` |
 | Touch input | SDL iOS path and Source input integration | No runtime event test | **NOT STARTED** |
 | Audio | SDL/CoreAudio plus Source sound system | No linked audio target | **NOT STARTED** |
 | Filesystem/GameData | Source `IFileSystem` bootstrap and sandbox host path | AppSystem setup/search path lifecycle ran in Simulator; no actual CS:S content loaded | **VERIFIED boundary** run `48989373764` |
-| CStrike client/server/shared | Upstream tree inventory | Not compiled in this increment | **NOT STARTED** |
+| CStrike client/server/shared | Upstream tree inventory | Translation unit lists reproduced with the pinned `vpc_parser.py` (server 561, client 573 + `in_touch.cpp`, no missing or duplicate files); iOS compilation not performed | **STATIC VERIFIED / NOT COMPILED** |
 | Apple signing/device launch | Apple Developer identity and iPhone 14 Pro | Not available in current session | **BLOCKED** |
 
 ## Phase 1.2 Tier1 status after final remote build
@@ -88,10 +88,11 @@ translation units, три ARM64 archives и `Mach-O arm64` Engine Core link prob
 | `shaderapidx9` GL-abstraction device path | **VERIFIED (source inspection)** | `Connect()` calls `ToGLConnectLibraries()` and still calls `Direct3DCreate9()`; ToGLES implements D3D-shaped methods |
 | ToGLES API translation | **VERIFIED (source inventory)** | `dxabstract.cpp` implementations and `public/togles` inline surface inspected; full call graph/build/link not attempted |
 | ToGL license header | **VERIFIED (source inspection)** | `TOGL CODE LICENSE`, MIT terms in public and implementation files |
-| SDL2 pinned source | **VERIFIED (source only)** | submodule SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb`, SDL 2.0.17 and `LICENSE.txt` inspected; no iOS build performed |
-| ANGLE release assets | **VERIFIED (hash + archive metadata)** | device and Simulator ARM64 archives downloaded; SHA-256 matches GitHub release digests; frameworks declare iOS 16.0 (upstream toolchain targets 12.0); Mach-O/platform/runtime linking not verified |
-| Material System + shader graph iOS build | **NOT STARTED** | No renderer units in Phase 3 source manifest |
-| Backend ARM64 build/static link | **NOT STARTED** | Needs macOS CI and restored thirdparty inputs |
+| SDL2 pinned source | **VERIFIED (source + build)** | submodule SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb`, SDL 2.0.17 and `LICENSE.txt` inspected; static archives/XCFramework built in run `49001400422`; engine `SDL2.framework` built by upstream `build-deps.sh` in run `49007239589` |
+| ANGLE release assets | **VERIFIED (hash + archive metadata + Mach-O)** | device and Simulator ARM64 archives downloaded; SHA-256 matches GitHub release digests; frameworks declare iOS 16.0 (upstream toolchain targets 12.0); load commands inspected on macOS in run `49007239589`; runtime linking not verified |
+| ToGLES translation layer | **VERIFIED (compile + link)** | 11 units `togles/linuxwin` compiled and `build/togles/libtogl.dylib` linked in run `49007239589`; runtime not verified |
+| Material System + shader graph iOS build | **PARTIAL** | `libshaderlib.a` and `libmatsys_controls.a` linked in run `49007239589`; core `materialsystem/`, `shaderapidx9` and `stdshaders` units were not reached (342 of 2207 waf tasks not executed) |
+| Backend ARM64 build/static link | **PARTIAL — SERVER LINK FAILED** | 30 targets linked with `-Wl,-undefined,error` in run `49007239589` (tiers, `libengine.dylib`, `libtogl.dylib`, `libclient.dylib`, filesystem, datacache, …); `libserver.dylib` failed on two VScript symbols; rewritten `patch_non_portal_vscript.py` awaits CI |
 | Graphics context/device/surface/present | **NOT STARTED** | No SDL/ANGLE runtime integration in app |
 | Material System runtime/Source integration | **NOT STARTED** | `EngineHost` registers CVar + filesystem only |
 | Source Renderer First Frame | **NOT VERIFIED** | Source-owned render operations and present required |

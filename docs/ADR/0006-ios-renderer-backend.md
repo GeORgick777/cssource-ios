@@ -79,9 +79,12 @@ host уже регистрирует полный набор engine/material/sha
   проверки до принятия ANGLE в deployable path.
 - Нужна проверка iOS availability/SDL UIKit lifecycle и поверхности, создаваемой
   штатным `CSDLMgr`; текущая UIKit host сам по себе этого не подтверждает.
-- Нужны build/link targets для `materialsystem`, `shaderapidx9`, `togles`,
+- Нужны build/link targets для `materialsystem`, `shaderapidx9`,
   `shaderlib`, `stdshaders`, VTF/bitmap и их transitives; Phase 3 manifest их не
-  содержит.
+  содержит. По состоянию на 2026-12-18 в run `49007239589` слинкованы
+  `libtogl.dylib` (11 units `togles/linuxwin`), `libshaderlib.a` и
+  `libmatsys_controls.a`; core `materialsystem/`, `shaderapidx9` и `stdshaders`
+  ещё не компилировались (сборка остановлена на линковке `libserver.dylib`).
 - Renderer success критерием будет кадр, отправленный Source Material System
   через выбранный shader API и представленный в iOS drawable; simulator launch,
   bootstrap и backend smoke tests отдельно маркируются.
