@@ -68,6 +68,17 @@ Renderer Link Gate (M1B-B) собирает полный upstream граф че�
 - Run `50280717009` (`workflow_dispatch`, `cstrike`, тот же commit): 2275/2275
   задач, те же 47 целей, 0 ошибок, 26 файлов, `game-SourceEngine-cstrike.ipa`.
   Gate пройден: линкуются оба target'а (2026-12-18).
+- Run `50286426404` (push, `hl2`, commit `bad256048c…`) — первый run с
+  расширенным шагом `Inspect`: `[2207/2207]`, 29 бинарников `arm64`/platform
+  `IOS` (`hl2_launcher`, `SDL2`, 25 dylib с `minos 12.0 sdk 18.5`; `libEGL`,
+  `libGLESv2` с `minos 16.0 sdk 17.5`), install names `@rpath/<name>.dylib`,
+  rpath `@loader_path`, ad-hoc подпись валидна. Дефект `game=unknown` в
+  `reports/engine-bundle.txt` исправлен в commit `64bd169d…`.
+- Run `50315233019` (push, `hl2`, commit `64bd169d…`): патч загрузки ANGLE
+  применён, `appframework/sdlmgr.cpp` перекомпилирован (`[ 257/2207]`),
+  `[2207/2207]`, `'build' finished successfully (11m46.716s)`, в отчёте
+  `game=hl2`. В `liblauncher.dylib` есть импорт `_SDL_ShowSimpleMessageBox`,
+  то есть `USE_SDL` в iOS-сборке определён (VERIFIED по artifact).
 
 Решение:
 
@@ -85,11 +96,62 @@ Renderer Link Gate (M1B-B) собирает полный upstream граф че�
    сериализует тяжёлые macOS jobs: один push триггерит оба, при `697028a5` они
    выполнялись одновременно. Docs-изменения не триггерят renderer-сборку.
 
+5. ANGLE frameworks грузятся из bundle. `CSDLMgr::Init()` вызывает
+   `dlopen("libEGL.framework/libEGL")` — путь со слэшем, который dyld resolve'ит
+   относительно рабочего каталога (при старте он меняется трижды: resource path,
+   `Documents`, каталог исполняемого файла), а frameworks лежат только в
+   `<bundle>/Frameworks/`. `ci/phase3-ios/patch_ios_angle_bundle_load.py` добавляет
+   helper `IOS_OpenFrameworkLibrary()`: сначала `<APP_LIB_PATH>/Frameworks/<name>`,
+   затем bare name; результат каждого `dlopen` печатается как `DIAG: IOS: dlopen(...)`.
+   Диалоговый путь устройства патч не меняет.
+6. Simulator runtime gate (M1B-C) — opt-in job `simulator-runtime` в существующем
+   renderer workflow (`workflow_dispatch` с input `simulator`), на свежем дереве
+   upstream: та же последовательность патчей и audits, Simulator-сборка ANGLE и
+   SDL, retargeted `build-deps.sh` и `package-ipa.sh`. Push-runs job пропускают,
+   новый workflow не создаётся, группа `ios-macos-build` остаётся общей.
+7. Unattended-запуск: при заданном `IOS_AUTOSTART_ARGS` патч
+   `patch_ios_unattended.py` обходит `UIAlertView` в `IOS_LaunchDialog()`; без
+   переменной диалоговый путь не меняется. Lifecycle
+   (`ci/phase3-ios/simulator_runtime.sh`) только собирает доказательства и всегда
+   завершается с кодом 0; вердикт выносит `check_simulator_runtime.py` по
+   stderr-маркерам, а не по exit code. Причина: `Error()` в iOS-сборке через
+   `LauncherDefaultSpewFunc` пишет текст в stderr и `engine.log`, затем показывает
+   `UIAlertController` (`SDL_ShowSimpleMessageBox`) и держит главный поток во
+   вложенном run loop до нажатия кнопки, которого в unattended Simulator нет.
+8. Simulator bundle подписывается без entitlements (дополнение 2026-12-19). Run
+   `50319061312` показал
+   kill при exec (`SIGKILL (Code Signature Invalid)`, `CODESIGNING` /
+   `Taskgated Invalid Signature`) для Simulator-IPA, подписанного ad-hoc с
+   entitlement `get-task-allow`. Probe трёх ad-hoc форм подписи в run
+   `50354278638` изолировал причину: `linker` и `codesign` без entitlements
+   стартуют, та же подпись с `get-task-allow` убивается при exec. Поэтому
+   `patch_ios_simulator.py` убирает `--entitlements` из двух проходов
+   `package-ipa.sh` только для Simulator-сборки; `codesign --verify` и подпись
+   dylib/frameworks не меняются, device-сборка не меняется.
+9. На iOS stub не делает re-exec (дополнение 2026-12-19).
+   `launcher_main/main.cpp` завершает обновление
+   окружения вызовом `execve(argv[0], argv, environ)` ради `LD_LIBRARY_PATH`
+   desktop-динамического линковщика. На iOS вызов не нужен (`liblauncher.dylib`
+   грузится по абсолютному пути, зависимости разрешаются через `@loader_path` и
+   `@executable_path/Frameworks`) и на Simulator фатален: `main()` stub'а — это
+   `SDL_main` UIKit-приложения, FrontBoard не знает второй образ процесса
+   (`RBSAssertionErrorDomain Code=2 "Specified target process <pid> does not
+   exist"`), handshake сцены обрывается каждые 100 мс, `SDL_main` повторно не
+   вызывается (run `50354278638`). `ci/phase3-ios/patch_ios_skip_reexec.py`
+   сохраняет операторы desktop-сборки под `#ifndef IOS` и пишет на iOS маркер
+   `re-exec skipped on iOS`; применяется в device- и Simulator-цепочках
+   renderer workflow. Исправление проверено тестами локально; в Simulator на
+   дату дополнения — NOT TESTED.
+
 Последствия: успешная линковка отдельных библиотек (включая `libclient.dylib`)
 не считается доказательством готовности движка или игры; критерием остаются
-полная линковка `hl2` и `cstrike` без unresolved symbols, затем — runtime gates
-M1B-C/D/E. Следующий шаг после link gate — runtime: Simulator-сборка движка
-(`--ios --simulator` в `scripts/waifulib/xcompile.py`), unattended-запуск без
-`IOS_LaunchDialog()` и проверка реальной загрузки dylib, install names и ANGLE
-frameworks по `boot_diag.log`; собранный IPA сам по себе остаётся только build
-artifact.
+полная линковка `hl2` и `cstrike` без unresolved symbols (пройдена), затем —
+runtime gates M1B-C/D/E. Link gate и упаковка engine-only IPA — это build
+artifact; runtime-доказательством считается только прогон в Simulator с логами,
+screenshot и вердиктом `check_simulator_runtime.py`. Game-контент в CI не
+используется, поэтому в gate достижимы загрузка dylib/AppSystem graph,
+`SetShaderAPI`, SDL window и EGL context; `present` в Material System и игра без
+контента недостижимы. Runtime gate M1B-C запускался в Simulator (runs
+`50319061312`, `50354278638`) и не пройден; результаты прогонов и текущий статус
+каждого gate — в `docs/MILESTONE_1B_RENDERER_BRINGUP.md` (раздел «Статусы
+gates»).

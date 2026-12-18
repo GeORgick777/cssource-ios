@@ -76,7 +76,7 @@ translation units, три ARM64 archives и `Mach-O arm64` Engine Core link prob
 | UIKit host application | **VERIFIED** | unsigned iPhoneOS and Simulator app builds: run `48989373764` |
 | Simulator runtime | **VERIFIED** | install, launch, clean shutdown and relaunch: run `48989373764` |
 | Physical device runtime | **BLOCKED** | signing, provisioning and device unavailable |
-| renderer / audio / input | **BUILD VERIFIED / RUNTIME NOT STARTED** | `libmaterialsystem`, `libshaderapidx9`, `libstdshader_dx9`, `libstudiorender`, `libvguimatsurface`, `libinputsystem`, `libvaudio_minimp3` linked in run `50276074837`; runtime integration gates remain |
+| renderer / audio / input | **BUILD VERIFIED / SIMULATOR RUNTIME GATE FAILED** | `libmaterialsystem`, `libshaderapidx9`, `libstdshader_dx9`, `libstudiorender`, `libvguimatsurface`, `libinputsystem`, `libvaudio_minimp3` linked in run `50276074837`; the engine bundle was started twice in the iOS Simulator (runs `50319061312`, `50354278638`) and both times stopped in `launcher_main/main.cpp`, before `liblauncher.dylib` was loaded; integration into the app is not started |
 | full `engine/` | **VERIFIED (compile + link)** | `libengine.dylib` linked in runs `49007239589`, `50276074837`; engine runtime not started |
 
 ## Milestone 1B renderer bring-up audit
@@ -93,7 +93,7 @@ translation units, три ARM64 archives и `Mach-O arm64` Engine Core link prob
 | ToGLES translation layer | **VERIFIED (compile + link)** | 11 units `togles/linuxwin` compiled and `build/togles/libtogl.dylib` linked in runs `49007239589`, `50276074837`; runtime not verified |
 | Material System + shader graph iOS build | **VERIFIED (compile + link)** | 22 units `materialsystem/`, 15 `shaderapidx9`, 3 `shaderlib` and 104 `stdshaders` compiled; `libmaterialsystem.dylib`, `libshaderapidx9.dylib` and `libstdshader_dx9.dylib` linked in run `50276074837`; runtime not started |
 | Backend ARM64 build/static link | **VERIFIED for `hl2` and `cstrike`** | 47 targets (21 static archives, 25 dylibs, `hl2_launcher`) linked with `-Wl,-undefined,error` in runs `50276074837` (`hl2`, 2207/2207 waf tasks) and `50280717009` (`cstrike`, 2275/2275 waf tasks), 0 errors each; 26 files installed, ad-hoc signed bundle and `game-SourceEngine-<game>.ipa` packaged; this is not a runtime result |
-| Graphics context/device/surface/present | **NOT STARTED** | No SDL/ANGLE runtime integration in app |
+| Graphics context/device/surface/present | **FAILED — Simulator gate ran, not passed** | Engine bundle started twice in the iOS Simulator (runs `50319061312`, `50354278638`): kill at exec for a `get-task-allow` ad-hoc signature, then a stop caused by the re-exec of `main()`; no SDL drawable, EGL context or shader device was created. The re-exec fix is implemented and tested locally, NOT TESTED in the Simulator; physical device BLOCKED (signing/provisioning) |
 | Material System runtime/Source integration | **NOT STARTED** | `EngineHost` registers CVar + filesystem only |
 | Source Renderer First Frame | **NOT VERIFIED** | Source-owned render operations and present required |
 
