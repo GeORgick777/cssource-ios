@@ -6,14 +6,16 @@
 
     l_egl = dlopen("libEGL.framework/libEGL", RTLD_LAZY);
 
-A bare framework name like that is a relative path: dyld looks it up against the working
-directory and its search/fallback paths, never against the application bundle. On iOS the
-working directory is ``Documents`` of the app container (``launcher_main/ios/Launchdiag.m``
-changes it before the engine starts), while the frameworks are embedded in
-``<bundle>/Frameworks`` (``scripts/ios/package-ipa.sh``). When the load fails,
-``_glGetProcAddress`` stays NULL, ``VoidFnPtrLookup_GlMgr`` returns nothing for the required
-entry points and ``GetOpenGLEntryPoints`` ends in ``Error("Could not find required OpenGL entry
-point ...")`` inside ``CreateHiddenGameWindow()``, long before a game directory is needed.
+A path like that is relative: dyld resolves it against the working directory of the process,
+never against the application bundle. On iOS ``IOS_LaunchDialog()`` makes ``Documents`` of the
+app container the working directory and ``LauncherMain()`` later changes it to the directory of
+the executable (``launcher/launcher.cpp:1539``), which is where ``CSDLMgr::Init()`` runs; the
+frameworks are in neither of them, they are embedded in ``<bundle>/Frameworks``
+(``scripts/ios/package-ipa.sh``). When the load fails, ``_glGetProcAddress`` stays NULL (it is
+assigned only for an open library) and the three ``dlsym(l_egl, ...)`` calls that follow receive
+a NULL handle; no GL entry point gets resolved, and the first required one is reported by
+``Error("Could not find required OpenGL entry point ...")`` in ``CreateHiddenGameWindow()`` if
+the process still gets there, long before a game directory is needed.
 
 The transformation keeps the original call as a fallback and tries the embedded copy first:
 ``APP_LIB_PATH`` is the bundle directory, exported by ``IOS_LaunchDialog()`` for the module
@@ -42,10 +44,11 @@ INIT_DEFINITION = b"InitReturnVal_t CSDLMgr::Init()\n{\n"
 HELPER = b"""#ifdef IOS
 // The ANGLE frameworks are embedded in <bundle>/Frameworks; scripts/ios/package-ipa.sh rewrites
 // their install names to @rpath/libEGL.framework/libEGL, which is how this library links to them.
-// dyld resolves a bare framework name handed to dlopen() against the working directory, which is
-// Documents on iOS (launcher_main/ios/Launchdiag.m sets it before the engine starts), so the bare
-// name does not reach the embedded copy: _glGetProcAddress stayed NULL and the first required GL
-// entry point of CreateHiddenGameWindow() ended in "Could not find required OpenGL entry point".
+// dyld resolves the bare framework name handed to dlopen() against the working directory: first
+// the Documents directory (launcher_main/ios/Launchdiag.m), then the directory of the executable
+// (LauncherMain() in launcher/launcher.cpp, before CSDLMgr::Init() runs). The frameworks are in
+// neither, so the bare name does not reach the embedded copy: _glGetProcAddress stayed NULL and
+// CreateHiddenGameWindow() could not resolve a single GL entry point.
 // APP_LIB_PATH is the bundle directory, exported by IOS_LaunchDialog(). The bare name stays as the
 // fallback for a tree whose working directory really holds the frameworks.
 static void *IOS_OpenFrameworkLibrary( const char *name )

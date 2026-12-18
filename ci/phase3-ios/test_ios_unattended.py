@@ -24,6 +24,7 @@ from pathlib import Path
 import check_simulator_runtime
 import patch_ios_angle_bundle_load
 import patch_ios_unattended
+from audit_renderer_backend import PINNED_THIRDPARTY
 
 PINNED_UPSTREAM = "efda7d36c57215bcb0f1e676341e77c448b91a90"
 DEFAULT_UPSTREAM = Path(__file__).resolve().parents[2] / "research/upstream/source-engine-ios-render-build"
@@ -81,6 +82,36 @@ def require_upstream() -> None:
     head = pinned("rev-parse", "HEAD").decode().strip()
     if head != PINNED_UPSTREAM:
         raise RuntimeError(f"upstream checkout is at {head}, expected {PINNED_UPSTREAM}")
+
+
+THIRDPARTY = UPSTREAM / "thirdparty"
+
+
+def vendored(path: str) -> bytes:
+    """A file of the ``thirdparty`` submodule, read straight from the pinned commit.
+
+    The revision is part of every call on purpose: ``git show <path>`` without one prints the
+    commit that last touched the file, and such a diff satisfies every ``assertIn`` below.
+    """
+    return subprocess.run(
+        ["git", "-C", str(THIRDPARTY), "show", f"{PINNED_THIRDPARTY}:{path}"],
+        check=True,
+        capture_output=True,
+    ).stdout
+
+
+def require_thirdparty() -> None:
+    if not (THIRDPARTY / ".git").exists():
+        if REQUIRE_UPSTREAM:
+            raise RuntimeError(f"pinned thirdparty checkout is required: {THIRDPARTY}")
+        raise unittest.SkipTest(f"pinned thirdparty checkout is not available: {THIRDPARTY}")
+    head = subprocess.run(
+        ["git", "-C", str(THIRDPARTY), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+    ).stdout.decode().strip()
+    if head != PINNED_THIRDPARTY:
+        raise RuntimeError(f"thirdparty checkout is at {head}, expected {PINNED_THIRDPARTY}")
 
 
 def without_comments(block: bytes) -> list[bytes]:
@@ -283,6 +314,9 @@ class GateMarkerSourceTest(unittest.TestCase):
             assert cls.patched_sdlmgr.count(original) == 1 and marker not in cls.patched_sdlmgr
             cls.patched_sdlmgr = cls.patched_sdlmgr.replace(original, replacement, 1)
         cls.filesystem_init = pinned("show", "HEAD:public/filesystem_init.cpp")
+        cls.dbg = pinned("show", "HEAD:tier0/dbg.cpp")
+        cls.wscript = pinned("show", "HEAD:wscript")
+        cls.package = pinned("show", "HEAD:scripts/ios/package-ipa.sh")
         cls.block = AUTOSTART_BLOCK
 
     def test_every_gate_marker_is_printed_by_the_pinned_engine_or_the_patches(self) -> None:
@@ -400,9 +434,80 @@ class GateMarkerSourceTest(unittest.TestCase):
             "Setup file 'gameinfo.txt' doesn't exist in subdirectory 'hl2'",
         ):
             self.assertIsNone(pattern.search(message), message)
-        # Both messages end the process through Error(), which the launcher reports on stderr.
+        # Both are raised with bRunVConfig = true; the next test shows what that does to the process.
         self.assertIn(b"SetupFileSystemError( true, FS_MISSING_GAMEINFO_FILE, \"Setup file '%s' doesn't exist in subdirectory '%s'.", self.filesystem_init)
         self.assertIn(b'return SetupFileSystemError( true, FS_MISSING_GAMEINFO_FILE, "%s is missing.", gameinfoFilename );', self.filesystem_init)
+
+    def test_error_reaches_stderr_and_the_log_before_a_message_box_holds_the_process(self) -> None:
+        # The lifecycle stops waiting at the terminal message and terminates the process itself
+        # because Error() does not end it in an unattended Simulator: the text leaves the process
+        # first, then SDL shows an alert and runs the main run loop until somebody taps a button.
+        # filesystem_init starts in FS_ERRORMODE_VCONFIG, the launcher never changes the mode, and
+        # the mode reports through Warning() and Error().
+        self.assertIn(b"static FSErrorMode_t g_FileSystemErrorMode = FS_ERRORMODE_VCONFIG;\n", self.filesystem_init)
+        self.assertNotIn(b"FileSystem_SetErrorMode", self.launcher)
+        setup = self.filesystem_init[self.filesystem_init.index(b"FSReturnCode_t SetupFileSystemError("):]
+        setup = setup[: setup.index(b"\n}\n")]
+        warning = setup.index(b'\tWarning( "%s\\n", g_FileSystemError );\n')
+        mode = setup.index(b"\tif ( g_FileSystemErrorMode == FS_ERRORMODE_AUTO || g_FileSystemErrorMode == FS_ERRORMODE_VCONFIG )\n")
+        error = setup.index(b'\t\tError( "%s\\n", g_FileSystemError );\n')
+        self.assertLess(warning, mode)
+        self.assertLess(mode, error)
+        # Error() hands the text to the debug logger and then to the spew hook of the launcher;
+        # the logger is opened on engine.log by PreInit(), before it looks for the game directory,
+        # and the hook is installed before the AppSystem group runs.
+        error_function = self.dbg[self.dbg.index(b"void Error( const tchar *pMsgFormat, ... )\n"):]
+        self.assertIn(b"\t_SpewMessage( SPEW_ERROR, pMsgFormat, args );\n", error_function[: error_function.index(b"\n}\n")])
+        spew_message = self.dbg[self.dbg.index(b"static SpewRetval_t _SpewMessage( SpewType_t spewType, const char *pGroupName, int nLevel, const Color *pColor, const tchar* pMsgFormat, va_list args )\n"):]
+        spew_message = spew_message[: spew_message.index(b"\n}\n")]
+        self.assertLess(spew_message.index(b"\tg_DbgLogger.Write( pTempBuffer );\n"), spew_message.index(b"\tret = s_SpewOutputFunc( spewType, pTempBuffer );\n"))
+        launcher = self.launcher
+        hook = launcher.index(b"SpewOutputFunc( LauncherDefaultSpewFunc );")
+        preinit = launcher.index(b"bool CSourceAppSystemGroup::PreInit()\n")
+        log = launcher.index(b'\t\tDebugLogger()->Init("engine.log");\n')
+        game_directory = launcher.index(b"FileSystem_SetupSteamEnvironment( steamInfo ) != FS_OK")
+        self.assertLess(hook, launcher.index(b'BOOTDIAG2( "About to call steamApplication.Run()" );'))
+        self.assertLess(preinit, log)
+        self.assertLess(log, game_directory)
+        # The hook writes the text to stderr first; for SPEW_ERROR it shows a message box and
+        # leaves through _exit(1) only after the box is closed.
+        hook_function = launcher[launcher.index(b"SpewRetval_t LauncherDefaultSpewFunc( SpewType_t spewType, char const *pMsg )\n"):]
+        hook_function = hook_function[: hook_function.index(b"\n}\n")]
+        to_stderr = hook_function.index(b'\tfprintf( stderr, "%s", pMsg );\n')
+        fatal = hook_function.index(b"\tcase SPEW_ERROR:\n\tdefault:\n")
+        box = hook_function.index(b'\t\t::MessageBox( NULL, pMsg, "Error!", MB_OK | MB_SYSTEMMODAL | MB_ICONERROR );\n')
+        leaves = hook_function.index(b"\t\t_exit( 1 );\n")
+        self.assertLess(to_stderr, fatal)
+        self.assertLess(fatal, box)
+        self.assertLess(box, leaves)
+        # The box is the one of SDL: USE_SDL is defined whenever --dedicated is not given, and
+        # package-ipa.sh configures the build without it.
+        self.assertIn(b"\tgrp.add_option('--use-sdl', action = 'store', dest = 'SDL', type = 'int', default = sys.platform != 'win32',\n", self.wscript)
+        self.assertIn(b"\tif conf.options.SDL and not conf.options.TESTS:\n\t\tconf.env.SDL = 1\n\t\tconf.define('USE_SDL', 1)\n", self.wscript)
+        self.assertEqual(self.wscript.count(b"\t\tconf.options.SDL = False\n"), 1)
+        self.assertIn(b"\tif conf.options.DEDICATED:\n\t\tconf.options.SDL = False\n", self.wscript)
+        for option in (b"--dedicated", b"--use-sdl"):
+            self.assertNotIn(option, self.package)
+        self.assertIn(
+            b"#if defined( USE_SDL ) && !defined( _WIN32 )\n\nint MessageBox( HWND hWnd, const char *message, const char *header, unsigned uType )\n{\n\tSDL_ShowSimpleMessageBox( 0, header, message, GetAssertDialogParent() );\n",
+            launcher,
+        )
+        # SDL's UIKit message box presents an alert controller and runs the run loop until one of
+        # its buttons is tapped: the only assignment that ends the loop is the tap handler.
+        require_thirdparty()
+        messagebox = vendored("SDL-src/src/video/uikit/SDL_uikitmessagebox.m")
+        wait = messagebox.index(b"static void\nUIKit_WaitUntilMessageBoxClosed(const SDL_MessageBoxData *messageboxdata, int *clickedindex)\n")
+        loop = messagebox.index(b"        while ((*clickedindex) == messageboxdata->numbuttons) {\n            [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate distantFuture]];\n        }\n")
+        show = messagebox.index(b"UIKit_ShowMessageBoxAlertController(const SDL_MessageBoxData *messageboxdata, int *buttonid)\n")
+        alert = messagebox.index(b"    alert = [UIAlertController alertControllerWithTitle:@(messageboxdata->title)\n")
+        tapped = messagebox.index(b"clickedindex = (int)(sdlButton - messageboxdata->buttons);\n")
+        present = messagebox.index(b"    [window.rootViewController presentViewController:alert animated:YES completion:nil];\n    UIKit_WaitUntilMessageBoxClosed(messageboxdata, &clickedindex);\n")
+        for earlier, later in ((wait, loop), (loop, show), (show, alert), (alert, tapped), (tapped, present)):
+            self.assertLess(earlier, later)
+        shown = messagebox[show : messagebox.index(b"\n}\n", present)]
+        self.assertEqual(shown.count(b"clickedindex ="), 2)
+        entry = messagebox.index(b"UIKit_ShowMessageBox(const SDL_MessageBoxData *messageboxdata, int *buttonid)\n")
+        self.assertIn(b"        success = UIKit_ShowMessageBoxAlertController(messageboxdata, buttonid);\n", messagebox[entry:])
 
     def test_boot_markers_come_from_the_two_append_only_writers(self) -> None:
         # BootDiag() (launcher stub) and BOOTDIAG2() (liblauncher) both open Documents/boot_diag.log
@@ -414,6 +519,106 @@ class GateMarkerSourceTest(unittest.TestCase):
         self.assertIn(b'execve(argv[0], argv, environ);', self.main)
         self.assertIn(b'BootDiag( "execve() returned (this only happens on failure) -- continuing without re-exec" );', self.main)
         self.assertEqual(self.main.count(b'--- main() entered'), 1)
+
+
+class LaunchLifecycleFactsTest(unittest.TestCase):
+    """The unattended start runs inside the UIKit application that SDL's own entry point creates.
+
+    ``IOS_LaunchDialog()`` is reached from ``main()`` of ``launcher_main/main.cpp``, and the
+    Simulator lifecycle assumes that this ``main()`` is ``SDL_main``: started by SDL through
+    ``UIApplicationMain``, on the main thread, with ``SDL_SetMainReady()`` already called and the
+    process kept alive afterwards. The facts come from the pinned launcher and from the vendored
+    SDL 2.0.17 sources of the ``thirdparty`` submodule; they are why the patches need no second
+    ``main()``, no event loop and no ``SDL_SetMainReady()`` call of their own.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        require_upstream()
+        require_thirdparty()
+        cls.wscript = pinned("show", "HEAD:launcher_main/wscript")
+        cls.uikit_main = pinned("show", "HEAD:launcher_main/SDL_uikit_main.c")
+        cls.main = pinned("show", "HEAD:launcher_main/main.cpp")
+        cls.sdl_h = vendored("SDL-src/include/SDL.h")
+        cls.sdl_main_h = vendored("SDL-src/include/SDL_main.h")
+        cls.sdl_version_h = vendored("SDL-src/include/SDL_version.h")
+        cls.sdl_config = vendored("SDL-src/include/SDL_config_iphoneos.h")
+        cls.delegate = vendored("SDL-src/src/video/uikit/SDL_uikitappdelegate.m")
+
+    def test_the_vendored_sdl_is_the_one_the_facts_are_taken_from(self) -> None:
+        # Whole files rather than the diff of the commit that added them (see vendored()), at the
+        # version this class names, with the video driver the delegate is compiled under.
+        for content in (self.sdl_h, self.sdl_main_h, self.sdl_version_h, self.sdl_config, self.delegate):
+            self.assertTrue(content.startswith(b"/*\n  Simple DirectMedia Layer\n"), content[:80])
+        self.assertIn(
+            b"#define SDL_MAJOR_VERSION   2\n#define SDL_MINOR_VERSION   0\n#define SDL_PATCHLEVEL      17\n",
+            self.sdl_version_h,
+        )
+        self.assertIn(b"#define SDL_VIDEO_DRIVER_UIKIT  1\n", self.sdl_config)
+        self.assertIn(b"#if SDL_VIDEO_DRIVER_UIKIT\n", self.delegate)
+
+    def test_the_ios_launcher_links_the_renamed_main_with_the_entry_point_of_sdl(self) -> None:
+        # One executable, two translation units: main.cpp defines main() and SDL_uikit_main.c
+        # holds the entry point that hands the arguments of the process over to it.
+        self.assertIn(b"\tsource = ['main.cpp']\n", self.wscript)
+        self.assertIn(b"if bld.env.IOS:\n\t\tsource += ['SDL_uikit_main.c', 'ios/Launchdiag.m']\n", self.wscript)
+        self.assertIn(b"int main(int argc, char *argv[])\n{\n    return SDL_UIKitRunApp(argc, argv, SDL_main);\n}\n", self.uikit_main)
+        # main.cpp includes SDL.h, and with it SDL_main.h, before it defines main().
+        include = self.main.index(b'#include "SDL2/SDL.h"\n')
+        self.assertLess(include, self.main.index(b"int main( int argc, char *argv[] )\n"))
+        self.assertNotIn(b"SDL_MAIN_HANDLED", self.main)
+        self.assertIn(b'#include "SDL_main.h"\n', self.sdl_h)
+
+    def test_sdl_renames_main_to_sdl_main_on_ios(self) -> None:
+        header = self.sdl_main_h
+        # The iPhone OS branch of the chain inside the SDL_MAIN_HANDLED guard sets SDL_MAIN_NEEDED...
+        handled = header.index(b"#ifndef SDL_MAIN_HANDLED\n")
+        ios = header.index(b"#elif defined(__IPHONEOS__)\n")
+        needed = header.index(b"#define SDL_MAIN_NEEDED\n", ios)
+        self.assertLess(handled, ios)
+        self.assertLess(ios, needed)
+        guarded_end = header.index(b"#endif /* SDL_MAIN_HANDLED */\n")
+        self.assertLess(needed, guarded_end)
+        # ...and main is renamed to SDL_main on that macro, outside the guard.
+        rename = b"#if defined(SDL_MAIN_NEEDED) || defined(SDL_MAIN_AVAILABLE)\n#define main    SDL_main\n#endif\n"
+        self.assertEqual(header.count(b"#define main    SDL_main\n"), 1)
+        self.assertLess(guarded_end, header.index(rename))
+        # What SDL_SetMainReady() is for, in the words of the header.
+        self.assertIn(
+            b" * Circumvent failure of SDL_Init() when not using SDL_main() as an entry\n * point.\n",
+            header,
+        )
+
+    def test_sdl_runs_the_renamed_main_inside_the_uikit_application(self) -> None:
+        delegate = self.delegate
+        self.assertIn(b"UIApplicationMain(argc, argv, nil, [SDLUIKitDelegate getAppDelegateClassName]);\n", delegate)
+        self.assertIn(b"+ (NSString *)getAppDelegateClassName\n{\n", delegate)
+        self.assertIn(b'    return @"SDLUIKitDelegate";\n', delegate)
+        # SDL_main gets the arguments of the process and is called straight from postFinishLaunch(),
+        # a callout of the run loop of UIApplicationMain(): nothing in the file moves the call to
+        # a queue or a thread, so the engine starts on the main thread.
+        forward = b"exit_status = forward_main(forward_argc, forward_argv);\n"
+        post = delegate.index(b"- (void)postFinishLaunch\n")
+        self.assertLess(post, delegate.index(forward))
+        self.assertEqual(delegate.count(forward), 1)
+        for elsewhere in (b"dispatch_", b"NSThread", b"InBackground"):
+            self.assertNotIn(elsewhere, delegate)
+        # didFinishLaunchingWithOptions() makes the resource path of the bundle the working
+        # directory, then calls SDL_SetMainReady() and schedules postFinishLaunch(): IOS_LaunchDialog()
+        # and LauncherMain() change the working directory only after SDL_main has begun.
+        resource = delegate.index(b"    [[NSFileManager defaultManager] changeCurrentDirectoryPath:[bundle resourcePath]];\n")
+        launch = delegate.index(b"- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions\n")
+        ready = delegate.index(b"    SDL_SetMainReady();\n")
+        scheduled = delegate.index(b"    [self performSelector:@selector(postFinishLaunch) withObject:nil afterDelay:0.0];\n")
+        self.assertLess(launch, resource)
+        self.assertLess(resource, ready)
+        self.assertLess(ready, scheduled)
+        self.assertLess(scheduled, delegate.index(b"- (UIWindow *)window\n"))
+        # A return from SDL_main does not end the process (the exit is commented out): after
+        # LauncherMain() returns the application stays on its run loop, which is why the lifecycle
+        # reads the markers of the engine instead of waiting for an exit code.
+        self.assertIn(b"    /* exit(exit_status); */\n", delegate)
+        self.assertEqual([line for line in delegate.splitlines() if line.strip().startswith(b"exit(")], [])
 
 
 if __name__ == "__main__":

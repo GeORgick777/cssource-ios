@@ -327,6 +327,7 @@ class RootCauseFactsTest(unittest.TestCase):
         require_upstream()
         cls.sdlmgr = pinned("show", f"HEAD:{SDLMGR}")
         cls.launchdiag = pinned("show", "HEAD:launcher_main/ios/Launchdiag.m")
+        cls.launcher = pinned("show", "HEAD:launcher/launcher.cpp")
         cls.package = pinned("show", "HEAD:scripts/ios/package-ipa.sh")
         cls.interface = pinned("show", "HEAD:tier1/interface.cpp")
         cls.filesystem_init = pinned("show", "HEAD:public/filesystem_init.cpp")
@@ -374,10 +375,21 @@ class RootCauseFactsTest(unittest.TestCase):
         self.assertLess(window, sdlmgr.index(b"gGL = GetOpenGLEntryPoints(VoidFnPtrLookup_GlMgr);"))
         self.assertIn(b"\nconst int kBogusSwapInterval = INT_MAX;\n", sdlmgr[:constructor])
 
-    def test_working_directory_is_documents_and_the_frameworks_are_in_the_bundle(self) -> None:
+    def test_neither_working_directory_of_the_engine_holds_the_frameworks(self) -> None:
+        # IOS_LaunchDialog() makes Documents of the app container the working directory.
         self.assertIn(b"[[NSFileManager defaultManager] changeCurrentDirectoryPath:workingDir];", self.launchdiag)
         self.assertIn(b"NSString *workingDir = [NSString stringWithUTF8String:docsDir];", self.launchdiag)
         self.assertIn(b"NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)", self.launchdiag)
+        # LauncherMain() then makes the directory of the executable the working directory, before the
+        # AppSystem group (and with it CSDLMgr::Init()) starts: that is the directory of the bare name.
+        launcher = self.launcher
+        chdir = b"\t_chdir( GetBaseDirectory() );\n"
+        run = b'BOOTDIAG2( "About to call steamApplication.Run()" );'
+        self.assertEqual(launcher.count(chdir), 1)
+        self.assertLess(launcher.index(b"DLL_EXPORT int LauncherMain( int argc, char **argv )\n"), launcher.index(chdir))
+        self.assertLess(launcher.index(chdir), launcher.index(run))
+        self.assertIn(b"\treturn g_szBasedir;\n", launcher)
+        self.assertIn(b"if ( !g_szBasedir[0] && GetExecutableName( g_szBasedir, sizeof( g_szBasedir ) ) )\n", launcher)
         # APP_LIB_PATH is the bundle directory and is exported before the engine starts.
         self.assertIn(b"strcpy(exec_dir, IOS_GetExecDir());\n\tsetenv(\"APP_LIB_PATH\", exec_dir, 1);\n", self.launchdiag)
         self.assertIn(b"dir = [[[NSBundle mainBundle] bundleURL] fileSystemRepresentation];", self.launchdiag)
@@ -389,6 +401,22 @@ class RootCauseFactsTest(unittest.TestCase):
         self.assertIn(b'\tinstall_name_tool -id "@rpath/$fw.framework/$fw" "$fw_bin"\n', self.package)
         self.assertIn(b'install_name_tool -change "$old_ref" "@rpath/$fw.framework/$fw" "$bin"', self.package)
         self.assertIn(b'install_name_tool -add_rpath "@executable_path/Frameworks" "$bin"', self.package)
+
+    def test_a_failed_load_hands_a_null_handle_to_dlsym(self) -> None:
+        # After the guarded assignment of the callback, Init() resolves three EGL functions through
+        # l_egl unguarded: a bare-name load that failed leaves them a NULL handle. The bundle-first
+        # load is what keeps the IOS+ANGLE path from reaching them without a library.
+        sdlmgr = self.sdlmgr
+        lines = sdlmgr.splitlines(keepends=True)
+        region = directive_region(lines, next(i for i in range(len(lines)) if b"".join(lines[i: i + 2]) == REGION_START))
+        ios = b"".join(active_lines(region, {b"TOGLES", b"ANGLE", b"IOS"}))
+        callback = b"\t_glGetProcAddress = (t_glGetProcAddress)dlsym(l_egl, \"eglGetProcAddress\");\n\t}\n"
+        self.assertIn(callback, ios)
+        after = ios[ios.index(callback) + len(callback):]
+        for declaration in (b"_eglInitialize = (t_eglInitialize)dlsym(l_egl, \"eglInitialize\");", b"_eglGetDisplay = (t_eglGetDisplay)dlsym(l_egl, \"eglGetDisplay\");", b"_eglQueryString = (t_eglQueryString)dlsym(l_egl, \"eglQueryString\");"):
+            self.assertEqual(ios.count(declaration), 1)
+            self.assertIn(declaration, after)
+        self.assertNotIn(b"if( l_egl )", after)
 
     def test_app_lib_path_is_the_bundle_directory_for_the_engine_too(self) -> None:
         self.assertIn(b'char *libPath = getenv("APP_LIB_PATH");', self.interface)
