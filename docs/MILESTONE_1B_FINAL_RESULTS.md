@@ -2,23 +2,24 @@
 
 Дата среза: 2026-12-18. Итоговый статус: **MILESTONE_1B_COMPLETE не достигнут**;
 **FIRST_SOURCE_RENDER_VERIFIED не присваивается**. SDL device+Simulator matrix
-подтверждена; в run `49007239589` скомпилированы 1834 translation units и
-слинкованы 30 целей, но линковка `libserver.dylib` остановилась на двух VScript
-symbols. Исправление переписано и покрыто regression tests, в CI ещё не
-выполнялось.
+подтверждена; Renderer Link Gate (M1B-B) пройден для обоих target'ов: run
+`50276074837` (`hl2`) скомпилировал 2160 translation units, run `50280717009`
+(`cstrike`) — 2228; каждый слинковал 47 целей (2207/2207 и 2275/2275 задач waf,
+0 ошибок), установил 26 файлов в bundle и упаковал ad-hoc подписанный IPA.
+Собранный движок не запускался, runtime gates M1B-C/D/E не начаты.
 
 ## A. Статусы gates
 
 | Gate | Статус | Доказательство |
 |---|---|---|
-| M1B-A Backend audit | **VERIFIED (source audit)** | точные upstream и thirdparty SHAs, call graph, manifests и SDL inputs локально проверены |
-| M1B-B ARM64 dependency build и linking | **BLOCKED AT SERVER LINK — PATCH AWAITING CI** | run `49007239589` (target `hl2`): 30 целей слинкованы, включая `libengine.dylib`, `libtogl.dylib`, `libclient.dylib`; `libserver.dylib` — undefined `CBaseEntity::GetScriptDesc()` и `_g_pScriptVM` из `baseentity.cpp.o`; 342 задачи из 2207 не выполнялись. Новая версия `patch_non_portal_vscript.py` и `patch_waf_continue_on_error.py` не собирались в CI |
-| M1B-C context/device/surface/present | **NOT RUN** | нет macOS build artifact/runtime или доступного Simulator в этой среде |
-| M1B-D Material System integration | **NOT RUN** | текущий `EngineHost` не содержит upstream graphics AppSystem graph; `materialsystem` core и `shaderapidx9` ещё не компилировались |
+| M1B-A Backend audit | **VERIFIED (source audit)** | точные upstream и thirdparty SHAs, call graph, manifests и SDL inputs локально проверены; повторён в runs `49007239589`, `50276074837` |
+| M1B-B ARM64 dependency build и linking | **VERIFIED для `hl2` и `cstrike`** | run `50276074837` (push, `hl2`, `c6da05a3…`): 2207/2207 задач, 47 целей слинкованы с `-Wl,-undefined,error`, включая `libserver.dylib`, `libmaterialsystem.dylib`, `libshaderapidx9.dylib`, `libstdshader_dx9.dylib`, `hl2_launcher`; 26 файлов установлены, `codesign --verify --deep --strict`, `game-SourceEngine-hl2.ipa`. Run `50280717009` (`workflow_dispatch`, `cstrike`, тот же commit, job 10:56:27–11:14:39 UTC): 2275/2275 задач, 2228 compile, те же 47 целей, 0 compile/link errors, 26 файлов, `game-SourceEngine-cstrike.ipa`. Прежний run `49007239589` останавливался на `libserver.dylib` (2 VScript symbols). По ADR 0004 gate пройден: линкуются оба target'а |
+| M1B-C context/device/surface/present | **NOT RUN** | bundle не запускался ни в Simulator, ни на устройстве |
+| M1B-D Material System integration | **NOT RUN** | `materialsystem`, `shaderapidx9`, `stdshaders` слинкованы, но runtime AppSystem graph не создавался |
 | M1B-E First Source Renderer Frame | **NOT VERIFIED** | Source render operations/present/screenshot отсутствуют |
-| Phase 0–3 regression | **PHASE 3 VERIFIED** | последний успешный run `49007239795` (push, SHA `697028a5…`, 2026-12-12; ранее `49002327885`) прошёл bootstrap regression gates; сборочные входы Phase 3 с тех пор не менялись, run для `3ede954c…` (`49010561773`) не стартовал из-за billing; это не renderer proof |
-| Git UTF-8 validation | **VERIFIED** | Audit validation runs `50259455649` (push) и `50259487002` (`workflow_dispatch`) для SHA `f5a68b89…` success 2026-12-18 |
-| Remote macOS workflow | **LATEST RUNS BLOCKED BEFORE START** | runs `49010561780` (push) и `49010562107` (`workflow_dispatch`) для SHA `3ede954c…` не стартовали из-за failed account payments/spending limit; 18.12.2026 Audit validation на `ubuntu-latest` снова выполняется, статус macOS minutes до первого фактического запуска неизвестен |
+| Phase 0–3 regression | **PHASE 3 VERIFIED** | run `50276074792` (push, SHA `c6da05a3…`, 2026-12-18, 10:27:24–10:35:23 UTC) прошёл все 16 шагов, включая UIKit и Source bootstrap в iOS Simulator; это не renderer proof |
+| Git UTF-8 validation | **VERIFIED** | Audit validation runs `50276074795` (push, `c6da05a3…`) и `50259487002` (`workflow_dispatch`, `f5a68b89…`) success 2026-12-18 |
+| Remote macOS workflow | **RUNNING** | billing-блокировка снята: Phase 3 `50276074792` и renderer `50276074837` выполнены последовательно в группе `ios-macos-build`; dispatch `50280717009` (`cstrike`) success 10:56:20–11:14:40 UTC |
 
 ## B. Реализованные изменения
 
@@ -45,22 +46,48 @@ symbols. Исправление переписано и покрыто regressio
   `ValidateScriptScope()`/`RunPrecacheScripts()` и guards с fallback в
   `point_template.*`/`sceneentity.*`. Объявления, vtable и Portal 2 view не
   меняются. 9 regression tests (`test_non_portal_vscript.py`) на копиях pinned
-  sources проходят локально; CI-проверка не выполнялась. Опубликованная ранее
-  версия патча в commit `3ede954c…` устарела.
+  sources проходят локально; в run `50276074837` `libserver.dylib` слинкован,
+  undefined VScript symbols отсутствуют. Опубликованная ранее версия патча в
+  commit `3ede954c…` устарела и в CI не собиралась.
 - `ci/phase3-ios/patch_waf_continue_on_error.py` добавляет `--keep` в
   `./waf build` upstream `scripts/ios/package-ipa.sh`: waf 2.0.26 выполняет все
   задачи, не зависящие от упавших, печатает все ошибки и остаётся с non-zero
   exit (`Build.py:358` → `Errors.BuildError`). 4 regression tests
   (`test_waf_continue_on_error.py`) проверяют трансформацию и наличие опции в
-  waflib, встроенном в pinned `waf`; в CI не выполнялся.
+  waflib, встроенном в pinned `waf`; патч применён в run `50276074837` (вывод
+  скрипта в логе), сценарий с ошибкой в CI пока не возникал.
 - `.github/workflows/ios-milestone1b-renderer.yml`: добавлен `workflow_dispatch`
   input `game` (`hl2`/`cstrike`, передаётся в `package-ipa.sh` как `GAME`; push
   всегда собирает `hl2`), `concurrency` без отмены выполняемого run, docs
-  убраны из push-триггеров (они не влияют на сборку), добавлен шаг
-  `patch_waf_continue_on_error.py`. Runners и `timeout-minutes` не менялись.
+   убраны из push-триггеров (они не влияют на сборку), добавлен шаг
+   `patch_waf_continue_on_error.py`. Runners и `timeout-minutes` не менялись.
+- `.github/workflows/ios-milestone1b-renderer.yml`, шаг `Inspect`: для
+   `Payload/SourceEngine.app` снимаются `lipo -archs`, `vtool -show-build`,
+   `otool -L`, `otool -l`, `nm -u` каждой dylib, `hl2_launcher` и framework
+   binary (`reports/engine-mach-o.txt`), состав и `codesign`
+   (`reports/engine-bundle.txt`), SHA-256 (`reports/engine-SHA256SUMS.txt`);
+   engine-only IPA без игрового контента копируется в `build/phase3/ipa/`.
+   Шаг `Upload` не менялся. Свидетельства появятся в первом успешном run'е после
+   этого изменения; runs `50276074837`/`50280717009` его не содержат.
 - `.github/workflows/ios-phase3-bootstrap.yml`: добавлена та же concurrency group
   `ios-macos-build`, потому что один push триггерит оба macOS workflow; триггеры,
-  steps, runners и таймауты без изменений.
+  steps, runners и таймауты без изменений. Сериализация подтверждена: на push
+  `c6da05a3…` Phase 3 `50276074792` шёл 10:27–10:35 UTC, renderer `50276074837`
+  стартовал в 10:35:27 UTC после его завершения. Push-пути Phase 3 по-прежнему
+  включают `docs/PHASE_3_RESULTS.md`, `docs/DEPENDENCY_STATUS.md`,
+  `docs/MILESTONE_1_RESULTS.md`, `docs/MILESTONE_1B_RENDERER_BRINGUP.md` и
+  `docs/ADR/0006-ios-renderer-backend.md`, поэтому их изменение запускает
+  Phase 3 job.
+- Справка по upstream (метаданные, не оценка дистрибуции): run `46980152001` на
+  pin `efda7d36…` (02.12.2026) завершился failure на задаче 853/2370 — compile
+  `game/shared/portal2/weapon_portalgun_shared.cpp` (19 ошибок Portal 2 client),
+  29 целей слинковано. Последний успешный полный iOS IPA run upstream —
+  `34456750902` на commit `4100cce8b699` (10.09.2026); его лог GitHub уже удалил
+  (HTTP 410), факт успеха подтверждён API. Между `4100cce8b699` и pin'ом
+  411 commits; в не-игровых целях изменились только `.github/workflows/ios-build.yml`,
+  `launcher/launcher.cpp` (guard `VSCRIPT_SUPPORT`), `launcher/wscript`,
+  `scripts/ios/package-ipa.sh`, logging units `tier0`/`tier1` и root `wscript`
+  (условное добавление `vscript`).
 - VScript linker blocker не исправлялся фиктивными `g_pScriptVM`/script descriptor
   definitions. Upstream iOS workflow восстанавливает VScript runtime только для
   Portal/Portal 2; `hl2` и `cstrike` upstream для iOS не собирает.
@@ -76,33 +103,49 @@ symbols. Исправление переписано и покрыто regressio
 
 ## C. Сборки и зависимости
 
-Удалённый macOS runner (macOS 15.8.3, Xcode 16.4, Apple clang 17.0.0) выполнил
-Xcode 16.4 builds для SDL iPhoneOS и Simulator ARM64, проверил architectures
-через `lipo` и собрал SDL2 XCFramework (run `49001400422`). Run `49007239589`
-прошёл ANGLE verification, `waf configure` (`game=hl2`), скомпилировал 1834
-translation units и слинковал 30 целей: tier0–tier3, `libvstdlib.dylib`,
-`libengine.dylib`, `libtogl.dylib`, `libdatacache.dylib`,
-`libfilesystem_stdio.dylib`, `libvaudio_minimp3.dylib`, `libclient.dylib`,
-`libappframework.a`, `libshaderlib.a`, `libmatsys_controls.a`, `libvgui_controls.a`,
-`libvtf.a`, `libbitmap.a`, `libdatamodel.a`, `libdmxloader.a`, `libvpklib.a`,
-`libparticles.a`, `libchoreoobjects.a`, `libvgui_surfacelib.a`,
-`libsteam_api.dylib`, IVP/Havok archives. Линковка `libserver.dylib` окончилась
-`Undefined symbols for architecture arm64` (`CBaseEntity::GetScriptDesc()`,
-`_g_pScriptVM`), все четыре ссылки — из `baseentity.cpp.10.o`. Из 2207 задач waf
-выполнено 1865; `materialsystem` core, `shaderapidx9`, `stdshaders`, launcher и
-ряд других целей не компилировались. App/archive/runtime gate не пройден.
+Удалённый macOS runner (macOS 15.8.3, Xcode 16.4, iOS SDK 18.5, Apple clang
+17.0.0) выполнил Xcode 16.4 builds для SDL iPhoneOS и Simulator ARM64, проверил
+architectures через `lipo` и собрал SDL2 XCFramework (run `49001400422`; шаг
+повторён в run `50276074837`). Run `49007239589` дошёл до 1865 из 2207 задач и
+остановился на линковке `libserver.dylib` (`CBaseEntity::GetScriptDesc()`,
+`_g_pScriptVM` из `baseentity.cpp.10.o`). Run `50276074837` (push, `hl2`,
+`c6da05a3…`) прошёл путь полностью: ANGLE verification, SDL matrix,
+`build-deps.sh` (zlib, libpng, libjpeg, freetype, curl, `SDL2.framework`),
+`package-ipa.sh` с `waf configure --ios --togles --angle --build-games=hl2`,
+`'build' finished successfully (12m49.802s)` — 2160 translation units и 47
+целей: 21 static archive (tier1–tier3, mathlib, bitmap, vtf, vgui_controls,
+dmxloader, matsys_controls, appframework, choreoobjects, shaderlib, particles,
+datamodel, IVP/Havok, vgui_surfacelib, vpklib), 25 dylib (tier0, vstdlib,
+steam_api, togl, datacache, engine, vaudio_minimp3, filesystem_stdio, client,
+server, GameUI, inputsystem, launcher, materialsystem, shaderapidx9,
+stdshader_dx9, scenefilecache, serverbrowser, soundemittersystem, studiorender,
+vgui2, vguimatsurface, video_services, vphysics, vtex_dll) и executable
+`hl2_launcher`. `'install' finished successfully (6.416s)` — 26 файлов в
+`Payload/SourceEngine.app`; далее fixup install names/rpath, встраивание
+`SDL2.framework`, `libEGL.framework`, `libGLESv2.framework`, ad-hoc codesign,
+`codesign --verify --deep --strict`, `game-SourceEngine-hl2.ipa`. App runtime
+gate не пройден: bundle не запускался.
+
+CI artifact `ios-milestone1b-renderer-c6da05a3…` (29 163 263 байта, 2664
+файла, ID 17219492051) содержит только `build/phase3` — логи, SDL/ANGLE
+бинарники, отчёты; собранные engine-dylib и IPA в него не входят, их Mach-O
+metadata не сняты. Шаг `Inspect` renderer workflow расширен: начиная с первого
+успешного run'а после расширения artifact включает
+`reports/engine-mach-o.txt` (`lipo`, `vtool`, `otool -L/-l`, `nm -u`),
+`reports/engine-bundle.txt`, `reports/engine-SHA256SUMS.txt` и engine-only IPA
+в `ipa/game-SourceEngine-<game>.ipa`.
 
 | Компонент | Pin/version | Источник/license | Build result |
 |---|---|---|---|
-| SDL2 | 2.0.17, thirdparty SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb` | `nillerusr/source-thirdparty`, `SDL-src/LICENSE.txt` zlib-style license | iPhoneOS and Simulator ARM64 static archives compiled; `lipo` verification and XCFramework creation passed in run `49001400422` |
-| ToGLes | pinned Source SHA `efda7d36c57215bcb0f1e676341e77c448b91a90` | `togles/linuxwin`, `TOGL CODE LICENSE` MIT terms, Valve 2011–2014 notice | 11 units compiled, `build/togles/libtogl.dylib` linked in run `49007239589`; runtime not verified |
-| ANGLE device | `chromium-7151_rev1` | `kivy/angle-builder`, archive LICENSE | asset SHA `d2f50d8a0e1678a121bd76dcef42de1b7c2dd7c91cf18736345790d28ce13564` совпал; framework metadata и Mach-O load commands проверены на macOS в run `49007239589` |
-| ANGLE Simulator | тот же tag | тот же upstream release/license | asset SHA `dc9ea8ca2d2db99d374085bc30895f421553f75dbfe98cb0eb518b562320d29b` совпал |
-| game `hl2` server | pinned Source revision | `server_base.vpc` + `server_hl2.vpc`, 553 units | все units скомпилированы; link failed на VScript symbols в run `49007239589` |
-| game `hl2` client | pinned Source revision | `client_base.vpc` + `client_hl2.vpc`, 513 units + `in_touch.cpp` | `libclient.dylib` linked в run `49007239589` |
-| Material System | pinned Source revision | Source headers/source tree | `libshaderlib.a`, `libmatsys_controls.a` linked; core units `materialsystem/` не компилировались |
-| `shaderapidx9` | pinned Source revision | Source tree, `DX_TO_GL_ABSTRACTION` route | не компилировался |
-| game `cstrike` | pinned Source revision | `server_base.vpc` + `server_cstrike.vpc` + `nav_mesh.vpc` (561 units), `client_base.vpc` + `client_cstrike.vpc` (573 units) | списки воспроизведены реальным `vpc_parser.py` (нет пропущенных и дублей); компиляция не выполнялась |
+| SDL2 | 2.0.17, thirdparty SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb` | `nillerusr/source-thirdparty`, `SDL-src/LICENSE.txt` zlib-style license | iPhoneOS and Simulator ARM64 static archives compiled; `lipo` verification and XCFramework creation passed in run `49001400422`; engine `SDL2.framework` built by upstream `build-deps.sh` and embedded into the bundle in run `50276074837` |
+| ToGLes | pinned Source SHA `efda7d36c57215bcb0f1e676341e77c448b91a90` | `togles/linuxwin`, `TOGL CODE LICENSE` MIT terms, Valve 2011–2014 notice | 11 units compiled, `build/togles/libtogl.dylib` linked in runs `49007239589`, `50276074837`; runtime not verified |
+| ANGLE device | `chromium-7151_rev1` | `kivy/angle-builder`, archive LICENSE | asset SHA `d2f50d8a0e1678a121bd76dcef42de1b7c2dd7c91cf18736345790d28ce13564` совпал; framework metadata и Mach-O load commands проверены на macOS в runs `49007239589`, `50276074837`; frameworks встроены в bundle |
+| ANGLE Simulator | тот же tag | тот же upstream release/license | asset SHA `dc9ea8ca2d2db99d374085bc30895f421553f75dbfe98cb0eb518b562320d29b` совпал; Simulator-сборка движка не выполнялась |
+| game `hl2` server | pinned Source revision | `server_base.vpc` + `server_hl2.vpc`, 553 units | все units скомпилированы; `libserver.dylib` linked в run `50276074837` |
+| game `hl2` client | pinned Source revision | `client_base.vpc` + `client_hl2.vpc`, 513 units + `in_touch.cpp` | `libclient.dylib` linked в runs `49007239589`, `50276074837` |
+| Material System | pinned Source revision | Source headers/source tree | `libmaterialsystem.dylib` (22 units) linked в run `50276074837`; runtime not verified |
+| `shaderapidx9` | pinned Source revision | Source tree, `DX_TO_GL_ABSTRACTION` route | `libshaderapidx9.dylib` (15 units) и `libstdshader_dx9.dylib` (104 units) linked в run `50276074837`; runtime not verified |
+| game `cstrike` | pinned Source revision | `server_base.vpc` + `server_cstrike.vpc` + `nav_mesh.vpc` (561 units), `client_base.vpc` + `client_cstrike.vpc` (573 units) | списки воспроизведены реальным `vpc_parser.py` (нет пропущенных и дублей); run `50280717009`: 2228 units скомпилированы, `libclient.dylib` и `libserver.dylib` слинкованы с `-Wl,-undefined,error`, 0 ошибок; runtime not verified |
 
 ANGLE framework Info.plist указывает minimum iOS 16.0 и SDK iOS 17.5; upstream
 engine compiler flags и SDL framework объявляют iOS 12.0. Движок грузит ANGLE
@@ -111,10 +154,11 @@ target не проверяется линковкой и проявится то
 принят как deployable backend.
 
 Upstream SDL script собирает `libSDL2.a`, затем использует `clang -dynamiclib`
-для создания `SDL2.framework/SDL2` и объявляет его iOS dynamic framework.
-Новая matrix script намерена собирать отдельные static archives/XCFramework;
-совместимость этой схемы с waf/launcher linker graph не проверена и не выдается
-за upstream-совместимый итог.
+для создания `SDL2.framework/SDL2` и объявляет его iOS dynamic framework; именно
+с ним слинкован движок в run `50276074837` (link proof, не runtime). Матрица
+проекта (`build_sdl_matrix.sh`) собирает отдельные static archives/XCFramework
+для Phase 3 boundary; эта схема с waf/launcher linker graph не проверена и не
+выдаётся за upstream-совместимый итог.
 
 ToGLes API inventory нашёл реализации D3D9 factory/device, textures, buffers,
 states, shaders, draw и present в реализации/inline headers. Несколько прямых
@@ -135,6 +179,11 @@ Pinned upstream launcher source изучен: SDL manager registration precedes
 `AddSystems` для engine/inputsystem/materialsystem; launcher получает Material
 System и выбирает `shaderapidx9` до его Connect/Init. `SetMode` приводит к shader
 device initialization. Реального исполненного подтверждения для текущего app нет.
+Порядок ранней инициализации upstream (`launcher/launcher.cpp`):
+`CSourceAppSystemGroup::Create()` загружает AppSystem-dylib и вызывает
+`SetShaderAPI` до необходимости game-контента, `PreInit()` первым требует
+`gameinfo.txt`; в `launcher_main/ios/Launchdiag.m` `IOS_LaunchDialog()` ждёт
+нажатия «Start», что нужно обойти для автоматического запуска в Simulator.
 
 ## E. First Source Render
 
@@ -144,9 +193,12 @@ Source render-operation markers. Последний успешный Phase 3 Sim
 
 ## F–H. Git, CI и ограничения
 
-- Remote tip `main` — `f5a68b89fd160b242a09b9b210da25a1e1ceae95c21b643711cb92bfebc61165`
-  («Update audit-validation.yml», 2026-12-18, добавляет `workflow_dispatch:` в
-  `audit-validation.yml`); его parent —
+- Remote tip `main` — `c6da05a31025cb2080c7206df29c8dc932c930c4beec38f702fc104d3a1d1ea5`
+  (2026-12-18, fast-forward overlay поверх
+  `f5a68b89fd160b242a09b9b210da25a1e1ceae95c21b643711cb92bfebc61165`, 13
+  файлов: renderer и Phase 3 workflows, новые патчи и тесты
+  `ci/phase3-ios`, документы). Его parent `f5a68b89…` — «Update
+  audit-validation.yml»; ранее шёл
   `3ede954c0fc759b005509b239715807e0c596052e79727f50211f190e950cbf7`
   («Exclude Portal VScript from CS:S server target», устаревшая версия патча).
   Локальная repo SHA-1 `main` остаётся
@@ -160,53 +212,52 @@ Source render-operation markers. Последний успешный Phase 3 Sim
   `e67fdb01365dbd3c35ea3de2763e4022c84526f433ae9ded64edd610c8d324e4`.
 - Backup ref `refs/heads/archive/pre-utf8-commit-message-recovery-20261212T154019Z`
   сохранён. Remote tree не был force-pushed или переписан.
-- Два runs одного SHA `3ede954c…` — это `push` (автоматический) и
-  `workflow_dispatch` (ручной) события, а не двойной push; все три workflow
-  этого SHA, включая Audit validation на `ubuntu-latest`, не стартовали.
-- Push триггерит и Phase 3, и renderer workflows (`ci/phase3-ios/**` и docs
-  входят в push-пути обоих). При `697028a5` три тяжёлых macOS jobs выполнялись
-  одновременно: Phase 3 `49007239795` — 18:00:39–18:03:38, renderer push
-  `49007239748` — 18:00:39–18:06:22, renderer dispatch `49007239589` —
-  18:00:41–18:05:49 (разобранный run; событие `workflow_dispatch`). Теперь оба
-  workflow используют общую concurrency group `ios-macos-build`
-  (`cancel-in-progress: false`): jobs идут последовательно, выполняемый run не
-  отменяется. В CI это ещё не выполнялось.
+- Runs для SHA `c6da05a3…` (все success): Audit validation `50276074795` (push),
+  Phase 3 `50276074792` (push, 10:27:20–10:35:24 UTC), renderer `50276074837`
+  (push, `hl2`, 10:27:20–10:54:19 UTC), renderer `50280717009`
+  (`workflow_dispatch`, `cstrike`, 10:56:20–11:14:40 UTC; job `renderer-build`
+  10:56:27–11:14:39). Ручной dispatch выполнялся только когда в группе
+  `ios-macos-build` не было выполняемых и ожидающих runs.
+- Push триггерит и Phase 3, и renderer workflows (`ci/phase3-ios/**` входит в
+  push-пути обоих; docs остаются только в push-путях Phase 3). При `697028a5` три
+  тяжёлых macOS jobs выполнялись одновременно; теперь общая concurrency group
+  `ios-macos-build` (`cancel-in-progress: false`) подтверждена в CI: на push
+  `c6da05a3…` Phase 3 job шёл 10:27:24–10:35:23 UTC, renderer- run ждал и
+  стартовал в 10:35:27 UTC.
 - Предыдущие успешные workflow: `48993091136` — Phase 3 push на старом tree;
   `48989373764` — ранее подтверждённый Phase 3 Simulator lifecycle. Ни один не
-  является текущим renderer build/runtime run.
+  является renderer runtime run.
 - Xcode/clang logs и build artifacts для SDL device+Simulator builds сохранены в
   run `49001400422`; SDL XCFramework прошёл architecture checks. Полный лог
   run `49007239589` (105 MB) разобран: порядок целей, 1834 compile и 31 link
-  actions подтверждены по сырому логу.
-- Renderer retry runs `49010561780`/`49010562107` имеют failure annotations: job
+  actions подтверждены по сырому логу. Полный лог run `50276074837` (132 MB)
+  разобран: `[2207/2207]`, 2160 compile, 47 link, install/fixup/codesign/IPA.
+  Полный лог run `50280717009` (156 MB) разобран: `[2275/2275]`, 2228 compile,
+  47 link (тот же набор целей), install 26 файлов, `game-SourceEngine-cstrike.ipa`.
+- Renderer retry runs `49010561780`/`49010562107` имели failure annotations: job
   не стартовал из-за проблем account payments/spending limit. Это не
-  compile/link результат.
-- Audit validation для `f5a68b89…` 18.12.2026 выполняется успешно, то есть
-  Actions снова доступен по крайней мере для `ubuntu-latest`.
+  compile/link результат; блокировка снята macOS runs `50276074792`/`50276074837`.
+- Annotations macOS jobs: warning о Node.js 20 для pinned
+  `actions/upload-artifact@ea165f8d…` (v4.6.2) и notice о долгой очереди macOS
+  arm64 runners; на результат не влияют.
 - Существенный внешний execution boundary: эта сессия Windows не имеет Xcode,
   Apple SDK или Simulator. Для дальнейшей сборки и обязательного runtime нужны
   macOS GitHub runner. Tarball transport устранил SHA-1/SHA-256 checkout failure.
 
 ## I. Следующий этап
 
-1. Опубликовать переписанный VScript patch, `patch_waf_continue_on_error.py` и
-   workflow (`game`, общая `concurrency` group) поверх `f5a68b89…`; push-run
-   соберёт `hl2`. Тот же push триггерит Phase 3 и Audit validation; macOS jobs
-   выполняются последовательно, поэтому ручной dispatch — только когда в группе
-   нет ни выполняемого, ни ожидающего runs. Не добавлять linker-only null/fake
-   definitions.
-2. Разобрать полный лог: линковка `libserver.dylib`, оставшиеся 342 задачи
-   (`gameui`, `materialsystem`, `shaderapidx9`, `stdshaders`, launcher) и все
-   независимые ошибки за один run благодаря `--keep`.
-3. Ручной `workflow_dispatch` с `game: cstrike` на том же commit после
-   завершения push-run; оформить linker failures по фактическим undefined
-   symbols.
-4. Проверить Source target artifacts и ANGLE Mach-O/platform/deployment
-   compatibility по macOS logs.
-5. После сборки добавить runtime invocation в существующий UIKit host/Phase 3
-   app lifecycle и запускать Simulator с `simctl ... -j`, сохранять unified logs и
-   screenshot; интегрировать Source graphics AppSystems и Material System по
-   upstream order; только после реальных Source draw/present operations
-   проверять E1–E3.
+1. Разобрать первый успешный run с расширенным `Inspect`: Mach-O metadata
+   собранного движка (`reports/engine-mach-o.txt`: `otool -l`, `otool -L`,
+   `nm -u`, `vtool -show-build`), `codesign` bundle и скачанный engine-only IPA.
+2. Simulator runtime gate (M1B-C): Simulator-сборки зависимостей, SDL2
+   framework и движка (`--ios --simulator --togles --angle`), unattended-запуск
+   без `IOS_LaunchDialog()`, сбор `boot_diag.log`, `engine.log`, unified logs и
+   screenshot через `simctl`. Первые проверяемые маркеры — загрузка AppSystem
+   graph и `SetShaderAPI` до требования `gameinfo.txt`.
+3. Проверить ANGLE Mach-O/platform/deployment compatibility по macOS logs
+   реального запуска.
+4. Интегрировать Source graphics AppSystems и Material System по upstream
+   order; только после реальных Source draw/present operations проверять
+   E1–E3.
 
 VPK/BSP/game-data integration не начиналась.

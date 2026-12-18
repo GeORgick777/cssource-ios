@@ -3,7 +3,10 @@
 ## Статус
 
 Принято для следующего renderer integration gate; фактическая интеграция и
-Source-rendered frame пока **NOT VERIFIED**.
+Source-rendered frame пока **NOT VERIFIED**. Полный upstream graphics graph для
+iPhoneOS слинкован: `libmaterialsystem.dylib`, `libshaderapidx9.dylib`,
+`libstdshader_dx9.dylib`, `libtogl.dylib` — все 47 целей в runs `50276074837`
+(`hl2`, 2207/2207 задач waf) и `50280717009` (`cstrike`, 2275/2275).
 
 ## Контекст и доказательства
 
@@ -75,16 +78,23 @@ host уже регистрирует полный набор engine/material/sha
 - Pinned `thirdparty` checkout и SDL 2.0.17 source/license проверены. ANGLE
   device и Simulator release archive bytes совпали с опубликованными SHA-256;
   archive content/license inspected. Frameworks заявляют iOS 16.0, upstream
-  build target — iOS 12.0. Нужны macOS Mach-O, linker/deployment и runtime
-  проверки до принятия ANGLE в deployable path.
+  build target — iOS 12.0. Mach-O load commands проверены на macOS (runs
+  `49007239589`, `50276074837`), frameworks слинкованы с движком и встроены в
+  bundle (run `50276074837`); runtime/deployment проверки до принятия ANGLE в
+  deployable path не выполнены.
 - Нужна проверка iOS availability/SDL UIKit lifecycle и поверхности, создаваемой
   штатным `CSDLMgr`; текущая UIKit host сам по себе этого не подтверждает.
-- Нужны build/link targets для `materialsystem`, `shaderapidx9`,
-  `shaderlib`, `stdshaders`, VTF/bitmap и их transitives; Phase 3 manifest их не
-  содержит. По состоянию на 2026-12-18 в run `49007239589` слинкованы
-  `libtogl.dylib` (11 units `togles/linuxwin`), `libshaderlib.a` и
-  `libmatsys_controls.a`; core `materialsystem/`, `shaderapidx9` и `stdshaders`
-  ещё не компилировались (сборка остановлена на линковке `libserver.dylib`).
+- Build/link targets для `materialsystem`, `shaderapidx9`, `shaderlib`,
+  `stdshaders`, VTF/bitmap и их transitives получены: в run `50276074837`
+  (`hl2`, `c6da05a3…`) слинкованы `libmaterialsystem.dylib` (22 units),
+  `libshaderapidx9.dylib` (15 units), `libstdshader_dx9.dylib` (104 units),
+  `libstudiorender.dylib`, `libvguimatsurface.dylib`, `libtogl.dylib` (11 units
+  `togles/linuxwin`), `libshaderlib.a`, `libmatsys_controls.a` — все 47 целей
+  графа с `-Wl,-undefined,error`; bundle подписан и упакован в IPA. Phase 3
+  manifest по-прежнему содержит только bootstrap boundary. Runtime (Material
+  System `SetMode`, shader device, ToGLES) не проверен; для Simulator нужна
+  отдельная сборка (`--ios --simulator`) и unattended-запуск без
+  `IOS_LaunchDialog()` из `launcher_main/ios/Launchdiag.m`.
 - Renderer success критерием будет кадр, отправленный Source Material System
   через выбранный shader API и представленный в iOS drawable; simulator launch,
   bootstrap и backend smoke tests отдельно маркируются.

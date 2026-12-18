@@ -134,6 +134,7 @@ jobs:
         shell: bash
         run: |
           set -u
+          upstream=build/source-engine-ios-render-build
           mkdir -p build/phase3/reports
           find build/phase3 -type f \( -name '*.a' -o -name '*.dylib' -o -name 'SDL2' -o -name 'libEGL' -o -name 'libGLESv2' \) -print \
             > build/phase3/reports/binary-files.txt || true
@@ -146,6 +147,40 @@ jobs:
               xcrun nm -gU "$binary" 2>&1 || true
             } >> build/phase3/reports/binary-inspection.txt
           done < build/phase3/reports/binary-files.txt
+          # The engine bundle stays on the runner, so record the Mach-O facts of every binary
+          # linked and packaged in this run, and keep the engine-only IPA (no game content)
+          # as an artifact for sideloading and local inspection.
+          app=build/source-engine-ios-render-build/Payload/SourceEngine.app
+          if [ -d "$app" ]; then
+            {
+              echo "commit=$GITHUB_SHA"
+              echo "game=${GAME:-unknown}"
+              sw_vers
+              xcodebuild -version
+              find "$app" -type f -exec ls -l {} \;
+              codesign -dvvv "$app" 2>&1 || true
+              codesign --verify --deep --strict --verbose=2 "$app" 2>&1 || true
+            } > build/phase3/reports/engine-bundle.txt
+            find "$app" -type f \( -name '*.dylib' -o -name 'hl2_launcher' -o -name 'SDL2' -o -name 'libEGL' -o -name 'libGLESv2' \) -print | sort \
+              > build/phase3/reports/engine-binaries.txt
+            while IFS= read -r binary; do
+              [ -f "$binary" ] || continue
+              {
+                echo "===== $binary ====="
+                xcrun lipo -archs "$binary" 2>&1 || true
+                xcrun vtool -show-build "$binary" 2>&1 || true
+                xcrun otool -L "$binary" 2>&1 || true
+                xcrun otool -l "$binary" 2>&1 || true
+                xcrun nm -u "$binary" 2>&1 || true
+              } >> build/phase3/reports/engine-mach-o.txt
+            done < build/phase3/reports/engine-binaries.txt
+            {
+              xargs -n 1 shasum -a 256 < build/phase3/reports/engine-binaries.txt
+              find "$upstream" -maxdepth 1 -type f -name 'game-*.ipa' -exec shasum -a 256 {} \;
+            } > build/phase3/reports/engine-SHA256SUMS.txt
+            mkdir -p build/phase3/ipa
+            find "$upstream" -maxdepth 1 -type f -name 'game-*.ipa' -exec cp {} build/phase3/ipa/ \;
+          fi
           find build/phase3 -type f -not -name SHA256SUMS.txt -print0 \
             | sort -z | xargs -0 shasum -a 256 > build/phase3/reports/SHA256SUMS.txt
 

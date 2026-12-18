@@ -1,18 +1,23 @@
 # Milestone 1B — Source Renderer backend bring-up
 
 Дата проверки checkout/upstream: **2026-12-18**
-Общий статус: **IN PROGRESS**. Gate A статического аудита исходников пройден;
-ANGLE assets прошли проверку на macOS; SDL iPhoneOS+Simulator ARM64 static
-archives и XCFramework собраны. Run `49007239589` (target `hl2`, macOS 15.8.3,
-Xcode 16.4, Apple clang 17.0.0) скомпилировал 1834 translation units и слинковал
-30 целей, включая `libengine.dylib`, `libtogl.dylib` и `libclient.dylib`, но
-остановился на линковке `libserver.dylib`: undefined `CBaseEntity::GetScriptDesc()`
-и `_g_pScriptVM` из `baseentity.cpp`. Это VScript architecture blocker для
-non-Portal target. Исправление (`ci/phase3-ios/patch_non_portal_vscript.py`)
-переписано и покрыто 9 regression tests, но ещё ни разу не собиралось в CI: runs
-для предыдущей версии патча не стартовали из-за billing GitHub Actions. Material
-System core, `shaderapidx9`, launcher, renderer runtime, Source integration в app
-и First Source Render не собирались и не запускались.
+Общий статус: **IN PROGRESS — Renderer Link Gate (M1B-B) пройден для обоих
+target'ов, `hl2` и `cstrike`**.
+Gate A статического аудита исходников пройден; ANGLE assets прошли проверку на
+macOS; SDL iPhoneOS+Simulator ARM64 static archives и XCFramework собраны. Run
+`50276074837` (push, target `hl2`, commit `c6da05a3…`, macOS 15.8.3, Xcode 16.4,
+Apple clang 17.0.0) выполнил все 2207 задач waf (2160 compile, 47 link) с
+`'build' finished successfully`, без единой compile/link ошибки, установил 26
+файлов в `Payload/SourceEngine.app`, ad-hoc подписал bundle
+(`codesign --verify --deep --strict`) и упаковал `game-SourceEngine-hl2.ipa`.
+Run `50280717009` (`workflow_dispatch`, target `cstrike`, тот же commit) сделал то
+же самое для игрового target'а: 2275 задач (2228 compile, 47 link), 0 ошибок,
+26 файлов, `game-SourceEngine-cstrike.ipa`. Прежний blocker — undefined VScript
+symbols при линковке `libserver.dylib` (run `49007239589`) — закрыт compile-time
+исключениями Portal-кода под `PORTAL2`. Собранный bundle ещё ни разу не
+запускался: Material System runtime, launcher runtime, Source integration в app и
+First Source Render не подтверждены, успешная линковка и упаковка IPA
+доказательством работы движка или игры не считаются.
 
 ## Фактическая графическая архитектура
 
@@ -52,12 +57,12 @@ ToGLES здесь не native D3D9: его `IDirect3D9`/`IDirect3DDevice9`-shape
 
 | Компонент | Источник/версия | Платформа и license evidence | Статус этого checkout |
 |---|---|---|---|
-| Material System | upstream `efda7d36…`; `materialsystem/wscript` | Source interfaces включают `IMaterialSystem`, `IMaterial`, render context; build зависит от `shaderlib`, `vtf`, `bitmap`, tiers и `vstdlib` | `libshaderlib.a` и `libmatsys_controls.a` слинкованы в run `49007239589`; core units `materialsystem/` не компилировались |
-| `shaderapidx9` | тот же upstream commit | GL abstraction ветка исключает Windows-only D3D9 link libraries в manifest; runtime factory/device calls остаются D3D9-shaped | не компилировался в этом проекте |
-| ToGLES/ToGL | те же upstream sources; `togles/wscript` собирает `dxabstract.cpp`, `dx9asmtogl2.cpp`, GLM resources | файлы содержат `TOGL CODE LICENSE`, Copyright Valve 2011–2014, MIT grant; POSIX/Apple GL source path есть, iOS runtime отдельно не доказан | **VERIFIED**: 11 units `togles/linuxwin` скомпилированы, `build/togles/libtogl.dylib` слинкован в run `49007239589`; runtime не проверен |
-| SDL2 | upstream thirdparty submodule SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb`; `SDL_version.h` определяет 2.0.17 | `LICENSE.txt` — zlib-style SDL license; upstream iOS `build-deps.sh` CMake-builds vendored SDL, затем заворачивает static archive в dynamic framework | run `49001400422` собрал iPhoneOS+Simulator ARM64 static archives, прошёл `lipo` verification и создал XCFramework |
-| EGL/ANGLE | upstream `fetch-angle.sh`, tag `chromium-7151_rev1`, kivy `angle-builder` release asset | device SHA-256 `d2f50d8a0e1678a121bd76dcef42de1b7c2dd7c91cf18736345790d28ce13564`; Simulator SHA-256 `dc9ea8ca2d2db99d374085bc30895f421553f75dbfe98cb0eb518b562320d29b`; archive LICENSE inspected | **VERIFIED** на macOS (`verify_angle_assets.py`, run `49007239589`): хеши, license, platform, arm64, Mach-O load commands (Metal); frameworks требуют iOS 16.0 при upstream target 12.0; движок грузит их через `dlopen` в `appframework/sdlmgr.cpp`, runtime не проверен |
-| UIKit/OpenGLES | Apple SDK framework, текущий app target | текущий Xcode project линкует `OpenGLES.framework` и содержит существующий UIKit app | host build ранее подтверждался только в Phase 3, этот сеанс на Windows его не повторяет |
+| Material System | upstream `efda7d36…`; `materialsystem/wscript` | Source interfaces включают `IMaterialSystem`, `IMaterial`, render context; build зависит от `shaderlib`, `vtf`, `bitmap`, tiers и `vstdlib` | **VERIFIED (compile + link)**: 22 units `materialsystem/`, `libmaterialsystem.dylib` слинкован в run `50276074837`; runtime не проверен |
+| `shaderapidx9` | тот же upstream commit | GL abstraction ветка исключает Windows-only D3D9 link libraries в manifest; runtime factory/device calls остаются D3D9-shaped | **VERIFIED (compile + link)**: 15 units, `libshaderapidx9.dylib` и `libstdshader_dx9.dylib` (104 units `stdshaders`) слинкованы в run `50276074837`; runtime factory/device path не проверен |
+| ToGLES/ToGL | те же upstream sources; `togles/wscript` собирает `dxabstract.cpp`, `dx9asmtogl2.cpp`, GLM resources | файлы содержат `TOGL CODE LICENSE`, Copyright Valve 2011–2014, MIT grant; POSIX/Apple GL source path есть, iOS runtime отдельно не доказан | **VERIFIED (compile + link)**: 11 units `togles/linuxwin`, `build/togles/libtogl.dylib` слинкован в runs `49007239589` и `50276074837`; runtime не проверен |
+| SDL2 | upstream thirdparty submodule SHA `c5b901ecef515ea068fa8b8a19ca5cd5353905cb`; `SDL_version.h` определяет 2.0.17 | `LICENSE.txt` — zlib-style SDL license; upstream iOS `build-deps.sh` CMake-builds vendored SDL, затем заворачивает static archive в dynamic framework | run `49001400422` собрал iPhoneOS+Simulator ARM64 static archives, прошёл `lipo` verification и создал XCFramework; в run `50276074837` SDL matrix и `SDL2.framework` (`build-deps.sh`) собраны, framework встроен в bundle |
+| EGL/ANGLE | upstream `fetch-angle.sh`, tag `chromium-7151_rev1`, kivy `angle-builder` release asset | device SHA-256 `d2f50d8a0e1678a121bd76dcef42de1b7c2dd7c91cf18736345790d28ce13564`; Simulator SHA-256 `dc9ea8ca2d2db99d374085bc30895f421553f75dbfe98cb0eb518b562320d29b`; archive LICENSE inspected | **VERIFIED (asset + Mach-O)** на macOS (`verify_angle_assets.py`, runs `49007239589`, `50276074837`): хеши, license, platform, arm64, Mach-O load commands (Metal); frameworks требуют iOS 16.0 при upstream target 12.0; в run `50276074837` встраиваются в bundle; движок грузит их через `dlopen` в `appframework/sdlmgr.cpp`, runtime не проверен |
+| UIKit/OpenGLES | Apple SDK framework, текущий app target | текущий Xcode project линкует `OpenGLES.framework` и содержит существующий UIKit app | Phase 3 host build и Simulator lifecycle подтверждены run `50276074792`; этот сеанс на Windows его не повторяет |
 
 Device и Simulator assets скачаны во временный каталог; SHA-256 совпали с release
 metadata, архивы содержат EGL/GLES headers, frameworks и top-level ANGLE LICENSE.
@@ -84,14 +89,14 @@ checkout воспроизводимые трансформации (порядо
 
 | Скрипт | Назначение | Доказательство |
 |---|---|---|
-| `ci/tier1-ios/apply_ios_patches.py`, `ci/phase3-ios/apply_phase3_patches.py` | прежние tier/engine patches | runs Phase 2/3, `49007239589` |
-| `ci/phase3-ios/patch_waf_missing_vscript.py` | удаляет безусловную `vscript` project entry; conditional Portal/Portal 2 entries остаются | run `49007239589`: configure прошёл |
-| `ci/phase3-ios/patch_vscript_guard.py` | `#if !defined(CLIENT_DLL) && defined(PORTAL2)` в теле `CBaseEntity::GetScriptInstance()` (`game/shared/baseentity_shared.cpp`) | run `49007239589`: `baseentity_shared.cpp.o` отсутствует в списке «referenced from» для `_g_pScriptVM`; `libclient.dylib` слинкован |
-| `ci/phase3-ios/generate_spawn_helper_header.py` | воспроизводит `spawn_helper_nut.h` из pinned `spawn_helper.nut` | run `49007239589` |
-| `ci/phase3-ios/patch_devshot_local_player.py` | убирает локальный duplicate `UTIL_GetLocalPlayerOrListenServerHost` | run `49007239589` |
-| `ci/phase3-ios/patch_point_template_portal_apis.py` | Portal-only script hooks и `GetEntityNameAsCStr()` под `PORTAL2` | run `49007239589` |
-| `ci/phase3-ios/patch_non_portal_vscript.py` | исключает Portal VScript runtime из target без `PORTAL2` | 9 regression tests локально (`test_non_portal_vscript.py`); в CI не выполнялся |
-| `ci/phase3-ios/patch_waf_continue_on_error.py` | `./waf build --keep`: собрать все независимые ошибки за один run | 4 regression tests локально (`test_waf_continue_on_error.py`); в CI не выполнялся |
+| `ci/tier1-ios/apply_ios_patches.py`, `ci/phase3-ios/apply_phase3_patches.py` | прежние tier/engine patches | runs Phase 2/3, `49007239589`, `50276074837` |
+| `ci/phase3-ios/patch_waf_missing_vscript.py` | удаляет безусловную `vscript` project entry; conditional Portal/Portal 2 entries остаются | runs `49007239589`, `50276074837`: configure прошёл |
+| `ci/phase3-ios/patch_vscript_guard.py` | `#if !defined(CLIENT_DLL) && defined(PORTAL2)` в теле `CBaseEntity::GetScriptInstance()` (`game/shared/baseentity_shared.cpp`) | run `49007239589`: `baseentity_shared.cpp.o` отсутствует в списке «referenced from» для `_g_pScriptVM`; run `50276074837`: `libclient.dylib` и `libserver.dylib` слинкованы |
+| `ci/phase3-ios/generate_spawn_helper_header.py` | воспроизводит `spawn_helper_nut.h` из pinned `spawn_helper.nut` | runs `49007239589`, `50276074837` |
+| `ci/phase3-ios/patch_devshot_local_player.py` | убирает локальный duplicate `UTIL_GetLocalPlayerOrListenServerHost` | runs `49007239589`, `50276074837` |
+| `ci/phase3-ios/patch_point_template_portal_apis.py` | Portal-only script hooks и `GetEntityNameAsCStr()` под `PORTAL2` | runs `49007239589`, `50276074837` |
+| `ci/phase3-ios/patch_non_portal_vscript.py` | исключает Portal VScript runtime из target без `PORTAL2` | 9 regression tests (`test_non_portal_vscript.py`); run `50276074837`: `libserver.dylib` слинкован, undefined VScript symbols отсутствуют |
+| `ci/phase3-ios/patch_waf_continue_on_error.py` | `./waf build --keep`: собрать все независимые ошибки за один run | 4 regression tests (`test_waf_continue_on_error.py`); патч применён в run `50276074837` (вывод скрипта в логе); ошибок в этом run не было, поэтому поведение `--keep` на реальной ошибке в CI пока не наблюдалось |
 
 ### Run `49007239589` — разбор полного лога (VERIFIED)
 
@@ -175,12 +180,77 @@ pinned sources, интерпретируют условные директивы
 VM runtime имён без `PORTAL2`, ровно одно определение каждого метода,
 сохранность vtable, обычный entity spawn path и идентичность Portal 2 view.
 Все 9 проходят локально (`py -3 ci/phase3-ios/test_non_portal_vscript.py -v`).
+Независимая контрольная сверка патч-цепочки (`patch_point_template_portal_apis.py`
+→ `patch_non_portal_vscript.py` → `patch_vscript_guard.py`) на копиях 7 pinned
+файлов с интерпретацией условных директив: в non-PORTAL2 виде остаются только
+объявления `ValidateScriptScope()`/`RunPrecacheScripts()` (их VM-free
+определения компилируются) и static-декларация `GetScriptDesc()` без ссылок;
+в `baseentity_shared.cpp`, `point_template.*`, `sceneentity.*` остаточных
+VScript-идентификаторов нет — совпадает с результатом линковки в CI.
+
+### Run `50276074837` — полная сборка `hl2` (VERIFIED)
+
+- Remote `main` — `c6da05a31025cb2080c7206df29c8dc932c930c4beec38f702fc104d3a1d1ea5`
+  (fast-forward поверх `f5a68b89…`, 13 файлов). Push создал три run'а: Audit
+  validation `50276074795` (success), Phase 3 `50276074792` (success,
+  10:27:24–10:35:23 UTC, все 16 шагов, включая iOS Simulator) и renderer push
+  `50276074837` — job `renderer-build` 10:35:27–10:54:18 UTC. Общая concurrency
+  group `ios-macos-build` сработала как задумано: renderer- run стартовал только
+  после завершения Phase 3. Billing-блокировка macOS runners снята.
+- Patch-цепочка выполнена в шаге `Fetch exact upstream and thirdparty sources`,
+  вывод каждого скрипта есть в логе («Guarded Portal VScript-only server code for
+  targets built without PORTAL2», «waf build keeps going after a failed task and
+  reports every independent error»).
+- Toolchain: macOS 15.8.3, Xcode 16.4, iOS SDK 18.5, Apple clang 17.0.0
+  (clang-1700.0.13.5), CMake 4.5.1, Python 3.15.3. Шаги: ANGLE verification 4 s,
+  SDL matrix 116 s, `build-deps.sh` + `package-ipa.sh` 16 минут.
+- `waf configure` (`-T release --ios --togles --angle --build-games=hl2`):
+  `Target CPU aarch64`, `Checking git hash: efda7d36-dirty` (применённые патчи),
+  `'configure' finished successfully (6.532s)`. Linker flags содержат
+  `-Wl,-undefined,error`, то есть успешная линковка цели означает отсутствие в
+  ней unresolved symbols.
+- `'build' finished successfully (12m49.802s)`, `[2207/2207]`: 2160 `Compiling`,
+  47 `Linking`, 0 compile errors, 0 linker errors.
+- **47 целей**: 21 static archive, 25 dylib, 1 executable. К прежним 30
+  добавились `libserver.dylib` [1864], `libGameUI.dylib` [1940],
+  `libinputsystem.dylib` [1946], `liblauncher.dylib` [1953], `hl2_launcher` [1955],
+  `libmaterialsystem.dylib` [1983], `libshaderapidx9.dylib` [1998],
+  `libstdshader_dx9.dylib` [2105], `libscenefilecache.dylib` [2106],
+  `libserverbrowser.dylib` [2126], `libsoundemittersystem.dylib` [2130],
+  `libstudiorender.dylib` [2144], `libvgui2.dylib` [2167],
+  `libvguimatsurface.dylib` [2179], `libvideo_services.dylib` [2183],
+  `libvphysics.dylib` [2204], `libvtex_dll.dylib` [2207]. Исполняемый файл
+  называется `hl2_launcher` при любом `GAME` (`PROJECT_NAME` в
+  `launcher_main/wscript` — константа).
+- Скомпилированные единицы по каталогам: `game/client` 394 (297 + подкаталоги),
+  `game/server` 441 (317 + 124 `hl2`), `game/shared` 185, `gameui` 69,
+  `materialsystem` 22 + `shaderapidx9` 15 + `shaderlib` 3 + `stdshaders` 104,
+  `vgui2` 120, `studiorender` 11, `vguimatsurface` 7, `vphysics` 20,
+  `serverbrowser` 15, `inputsystem` 5, `launcher` 2 + `launcher_main` 3
+  (`main.cpp`, `SDL_uikit_main.c`, `ios/Launchdiag.m`), `togles/linuxwin` 11 и
+  вспомогательные библиотеки.
+- `'install' finished successfully (6.416s)`: 26 файлов в
+  `Payload/SourceEngine.app` (`hl2_launcher` + 25 dylib). Далее upstream
+  `package-ipa.sh`: `install_name_tool` (id → `@rpath/<name>`, ссылки на
+  соседние dylib → `@rpath`, rpath `@loader_path` и
+  `@executable_path/Frameworks`), Info.plist из `launcher_main/ios/Info.plist`,
+  встраивание `SDL2.framework`, `libEGL.framework`, `libGLESv2.framework`,
+  ad-hoc `codesign`, `codesign --verify --deep --strict`,
+  `game-SourceEngine-hl2.ipa` (10:53:57).
+- Шаги `Inspect` и `Upload` в этом run охватывали только `build/phase3`: artifact
+  `ios-milestone1b-renderer-c6da05a3…` (29 163 263 байта, 2664 файла, artifact ID
+  17219492051) содержит логи сборки, SDL/ANGLE бинарники и отчёты, но **не
+  содержит** engine-dylib и IPA. Шаг `Inspect` расширен (Mach-O metadata и
+  копия engine-only IPA в `build/phase3/ipa/`); свидетельства — в первом
+  успешном run'е после расширения.
+- Gate A audit в том же run: `M1B-A: VERIFIED_SOURCE_AUDIT`,
+  `angle_archive_sha256_pinned: false`, все runtime claims остались false.
 
 ### Выбор game target
 
 Upstream iOS CI собирает только `portal`/`portal2`; `hl2` и `cstrike` в iOS
-конфигурации upstream никогда не собирались, поэтому оставшиеся 342 задачи и
-весь `cstrike` — непроверенная территория. Решение:
+конфигурации upstream никогда не собирались, поэтому оба target — непроверенная
+upstream территория (`hl2` закрыт run `50276074837`). Решение:
 
 - `push` всегда собирает `hl2` — upstream default и baseline для прямого
   сравнения с run `49007239589`;
@@ -214,27 +284,55 @@ pinned tree (VERIFIED локально):
 `-$File` записи `vpc_parser` корректно удаляет из списка (case-insensitive
 `fix_dos_path`), `PROTECTED_THINGS_ENABLE` присутствует во всех наборах
 (`defines.remove` в `game/*/wscript` не упадёт). Компиляция `cstrike` на iOS
-пока не выполнялась.
+выполнена run `50280717009` (`workflow_dispatch`, commit `c6da05a3…`) — см. ниже.
+
+### Run `50280717009` — полная сборка `cstrike` (VERIFIED)
+
+- `workflow_dispatch` с `game=cstrike` на том же commit `c6da05a3…`; job
+  `renderer-build` 10:56:27–11:14:39 UTC, все 9 шагов success. Выбор target
+  подтверждён строками лога: `GAME: cstrike` (env шага), `GAME=cstrike`,
+  `=== Configuring waf (game=cstrike) ===`. Ручной dispatch запускался только
+  после освобождения concurrency group `ios-macos-build`.
+- `waf configure`: `Target CPU aarch64`, `Checking git hash: efda7d36-dirty`,
+  `'configure' finished successfully (2.965s)`.
+- `'build' finished successfully (13m34.310s)`, `[2275/2275]`: 2228 `Compiling`,
+  47 `Linking`, 0 compile diagnostics, 0 linker diagnostics, 0 ld warnings.
+- Набор целей идентичен `hl2` (сравнение по именам: 47 совпадений, различий
+  нет). Отличается только состав game-единиц: `game/server` 316 + `cstrike` 65
+  (32 + `bot` 18 + `bot/states` 14 + `hostage` 1) + `NextBot` 17;
+  `game/shared` 173 + `cstrike` 99 (92 + `bot` 7); `game/client` 298 +
+  `cstrike` 73 (46 + `VGUI` 23 + `buy_presets` 4) + `game_controls` 16. Из
+  `hl2`-каталогов в `cstrike`-сборку входят 8 единиц, перечисленных в общих
+  `*_base.vpc`: `hud_hdrdemo.cpp`, `hud_autoaim.cpp`, `c_waterbullet.cpp`,
+  `C_Func_Monitor.cpp`, `hud_filmdemo.cpp`, `te_gaussexplosion.cpp`,
+  `survival_gamerules.cpp`, `Func_Monitor.cpp`.
+- `'install' finished successfully (4.472s)`: те же 26 файлов в
+  `Payload/SourceEngine.app` (исполняемый файл по-прежнему `hl2_launcher` —
+  `PROJECT_NAME` константа). Fixup install names/rpath, встраивание frameworks,
+  ad-hoc codesign + verify, `game-SourceEngine-cstrike.ipa` (11:14:22).
+- Artifact `ios-milestone1b-renderer-c6da05a3…` (ID 17218849649, 29 978 549
+  байтов) — тот же состав, что у `hl2`-run'а: только `build/phase3`, без
+  engine-dylib и IPA (run выполнен до расширения шага `Inspect`).
 
 ## Статусы gates
 
 | Gate | Статус | Фактическое свидетельство |
 |---|---|---|
-| M1B-A Dependency/source audit | **VERIFIED** | audit tool подтвердил exact upstream и thirdparty SHA, manifests; runtime claims остаются false |
-| M1B-B0 ANGLE asset integrity | **VERIFIED** | device+Simulator SHA, license, platform, arm64 и Mach-O load commands проверены на macOS в run `49007239589` |
-| M1B-B dependency build/link | **BLOCKED AT SERVER LINK — PATCH AWAITING CI** | run `49007239589`: 30 целей слинкованы, `libserver.dylib` — 2 VScript symbols; новая версия патча и `--keep` в CI не выполнялись |
-| M1B-C context/device/surface/present | **NOT STARTED** | app runtime graphics context/device/surface/present ещё не создавались |
-| M1B-D Material System Source integration | **NOT STARTED** | `EngineHost` регистрирует только CVar/filesystem, engine/material systems отсутствуют |
+| M1B-A Dependency/source audit | **VERIFIED** | audit tool подтвердил exact upstream и thirdparty SHA, manifests (runs `49007239589`, `50276074837`); runtime claims остаются false |
+| M1B-B0 ANGLE asset integrity | **VERIFIED** | device+Simulator SHA, license, platform, arm64 и Mach-O load commands проверены на macOS в runs `49007239589`, `50276074837` |
+| M1B-B dependency build/link | **VERIFIED для `hl2` и `cstrike`** | run `50276074837` (`hl2`): 2207/2207 задач, 47 целей слинкованы с `-Wl,-undefined,error`, 26 файлов установлены, bundle подписан и упакован в IPA; run `50280717009` (`cstrike`): 2275/2275 задач, те же 47 целей, 0 ошибок, 26 файлов, `game-SourceEngine-cstrike.ipa`. По ADR 0004 gate считается пройденным при линковке обоих target'ов |
+| M1B-C context/device/surface/present | **NOT STARTED** | собранный bundle не запускался; SDL drawable, EGL/GL context и shader device в runtime не создавались |
+| M1B-D Material System Source integration | **NOT STARTED** | `EngineHost` регистрирует только CVar/filesystem; полный AppSystem graph (`CSourceAppSystemGroup`) в runtime не создавался |
 | M1B-E First Source Render | **NOT VERIFIED** | нет Source render operations/present evidence |
 
 ## Матрица используемых Source interfaces
 
 | Интерфейс/слой | Состояние в upstream | Следующий доказательный gate |
 |---|---|---|
-| `IMaterialSystem`, `IMaterial`, `IMatRenderContext` | реальные интерфейсы и implementation есть | build/link реальных Material System units и инициализация через AppSystem order |
-| `IShaderAPI`, `IShaderDevice`, `IShaderDeviceMgr` | public contracts и `shaderapidx9` implementation есть | compile exact `DX_TO_GL_ABSTRACTION` path, prove no unsupported platform calls/unresolved symbols |
+| `IMaterialSystem`, `IMaterial`, `IMatRenderContext` | реальные интерфейсы и implementation есть | `libmaterialsystem.dylib` слинкован (run `50276074837`); следующий gate — runtime initialization через AppSystem order |
+| `IShaderAPI`, `IShaderDevice`, `IShaderDeviceMgr` | public contracts и `shaderapidx9` implementation есть | `libshaderapidx9.dylib` и `libstdshader_dx9.dylib` слинкованы по `DX_TO_GL_ABSTRACTION` path (run `50276074837`); далее — runtime без unsupported platform calls |
 | ToGLES `IDirect3D9`/device/resources | implementation в `dxabstract.cpp`, GLM buffer/texture/FBO/program/query units | `libtogl.dylib` слинкован; далее isolated runtime + simulator context, validate required GLES capabilities |
-| `SDL_Window`/UIKit drawable | upstream `sdlmgr.cpp` содержит iOS path | собрать pinned SDL, integrate без второго event loop, runtime lifecycle |
+| `SDL_Window`/UIKit drawable | upstream `sdlmgr.cpp` содержит iOS path | `SDL2.framework` собран и встроен в bundle; integrate без второго event loop, runtime lifecycle не проверен |
 | EGL/ANGLE | upstream `fetch-angle.sh`, tag `chromium-7151_rev1`, kivy `angle-builder` release asset | device SHA-256 `d2f50d8a0e1678a121bd76dcef42de1b7c2dd7c91cf18736345790d28ce13564`; Simulator SHA-256 `dc9ea8ca2d2db99d374085bc30895f421553f75dbfe98cb0eb518b562320d29b`; archive LICENSE inspected | both downloaded archive hashes match release digests; frameworks require iOS 16.0 while upstream target is 12.0; Mach-O inspected on macOS; runtime await |
 | Source draw/frame/present | есть render context и `ShowPixels`/swap path в upstream | зарегистрировать полный Source graphics AppSystem graph и доказать Source-owned draw/present |
 
@@ -243,14 +341,20 @@ Render gate.
 
 ## Ограничения и blockers
 
-1. Renderer Link Gate не пройден: runs `49010561780` (push) и `49010562107`
-   (`workflow_dispatch`) для SHA `3ede954c…` не запустили runner — annotation
-   «The job was not started because recent account payments have failed or your
-   spending limit needs to be increased». Это не compile/link результат; статус
-   macOS minutes до первого фактического запуска неизвестен.
-2. Новая версия `patch_non_portal_vscript.py`, `patch_waf_continue_on_error.py`,
-   input `game` и `concurrency` ещё не выполнялись в CI; все свидетельства по
-   ним — локальные статические проверки и unit tests.
+1. Runtime не проверен: собранный bundle не запускался ни в Simulator, ни на
+   устройстве. Не подтверждены разрешение install names/rpath в реальном
+   процессе, загрузка ANGLE frameworks (minimum iOS 16.0 при deployment target
+   движка 12.0), создание SDL drawable/EGL context и работа ToGLES. Runs
+   `49010561780`/`49010562107` (SHA `3ede954c…`) не стартовали из-за billing — это
+   не compile/link результат; с 18.12.2026 macOS runners снова выполняются.
+2. Автоматический запуск требует доработки upstream host: `IOS_LaunchDialog()` в
+   `launcher_main/ios/Launchdiag.m` блокирует main run loop до нажатия кнопки
+   «Start» в `UIAlertView` (аргументы командной строки вводятся в текстовом поле,
+   по умолчанию `-dev 2 -log`). Для Simulator нужна отдельная сборка: `--ios
+   --simulator` в `scripts/waifulib/xcompile.py` меняет SDK и target
+   (`aarch64-apple-ios-simulator`), но link flags по-прежнему читают зависимости
+   из `lib/darwin/aarch64/`, а `build-deps.sh` и `package-ipa.sh` рассчитаны
+   только на device.
 3. Upstream ANGLE fetch script tag не закрепляет checksum. Project verifier
    закрепляет оба release digest. Frameworks требуют iOS 16.0, upstream compile
    flags/SDL target равны 12.0; движок грузит их через `dlopen`, поэтому
@@ -258,30 +362,35 @@ Render gate.
 4. Локальный Windows checkout не содержит Xcode/SDK/Simulator. Remote macOS runs
    используют SHA-256-safe GitHub tarball transport; renderer gates выполняются
    в GitHub Actions.
-5. Source graph глубже одной Material System archive: launcher/engine AppSystems,
-   filesystem, cvar, SDL platform lifecycle, `shaderlib`/`stdshaders`, VTF,
-   bitmap и transitive tier libraries должны быть собраны без фиктивных symbols.
+5. Mach-O metadata собранного движка (arch, minimum OS, install names, `nm -u`)
+   и engine-only IPA не зафиксированы в artifacts runs `50276074837` и
+   `50280717009`: их шаги `Inspect`/`Upload` публиковали только `build/phase3`.
+   Шаг `Inspect` расширен (`reports/engine-mach-o.txt`,
+   `reports/engine-bundle.txt`, копия IPA в `build/phase3/ipa/`); до первого
+   успешного run'а с этим изменением статус — PENDING. Полный граф
+   (launcher/engine AppSystems, filesystem, cvar, `shaderlib`/`stdshaders`, VTF,
+   bitmap, tiers) слинкован без фиктивных symbols, но это не runtime evidence.
 6. Не установлено, согласуется ли в данном pinned SDL fork UIKit-owned event
    loop с выбранным SDL iOS video path; это runtime integration gate.
 
 ## Следующий технический этап
 
-1. Опубликовать fast-forward commit поверх `f5a68b89…` (новая версия
-   `patch_non_portal_vscript.py`, `patch_waf_continue_on_error.py`, workflow с
-   `game` input и общей `concurrency` group) и дождаться push-run для `hl2`.
-   Тот же push запускает Phase 3 и Audit validation; macOS jobs идут
-   последовательно, поэтому ручной dispatch допустим только когда в группе нет
-   ни выполняемого, ни ожидающего run.
-2. Разобрать полный лог: ожидается линковка `libserver.dylib` и выполнение
-   оставшихся 342 задач; все независимые ошибки `gameui`, `materialsystem`,
-   `shaderapidx9`, `stdshaders`, launcher — исправлять по фактическим
-   undefined symbols, без фиктивных definitions.
-3. После `hl2` — ручной `workflow_dispatch` с `game: cstrike` на том же commit;
-   target проекта должен пройти тот же link gate.
-4. Собрать `shaderapidx9`, shaderlib/stdshaders/materialsystem и реальные
-   transitive archives, сохраняя per-unit compile/link logs. Первой
-   обязательной runtime проверкой станет настоящая SDL iOS drawable + graphics
-   context/device/present с backend/API/renderer/size logs. Только после этого
-   подключать Source AppSystems и `IMaterialSystem` к существующему EngineHost.
+1. По первому успешному run'у с расширенным шагом `Inspect` разобрать
+   `reports/engine-mach-o.txt` (`lipo -archs`, `vtool -show-build`, `otool -L`,
+   `otool -l`, `nm -u`) и `reports/engine-bundle.txt` (`codesign`), проверить
+   artifact `reports/engine-SHA256SUMS.txt` и скачанный engine-only IPA.
+2. Simulator runtime gate (M1B-C): Simulator-сборки зависимостей и
+   `SDL2.framework`, ANGLE Simulator frameworks, `./waf configure --ios
+   --simulator --togles --angle`, unattended-запуск без диалога, сбор
+   `boot_diag.log`/`engine.log`, unified logs и screenshot через `simctl`.
+   Порядок ранней инициализации (pinned `launcher/launcher.cpp`):
+   `CSourceAppSystemGroup::Create()` загружает все AppSystem-dylib и вызывает
+   `SetShaderAPI("shaderapidx9.dylib")` ещё до того, как нужен game-контент, и
+   пишет маркер в `Documents/boot_diag.log` на каждом шаге; `PreInit()` первым
+   требует `gameinfo.txt` (`VALVE_GAME_PATH` = Documents). То есть загрузка
+   полного AppSystem graph проверяется в CI без Valve-контента, а Material
+   System `SetMode`/shader device — только после игрового каталога.
+3. Только после реального создания graphics context/device/present с логами
+   backend/API/renderer подключать Source AppSystems к существующему EngineHost.
    Source first frame остаётся отдельным gate и потребует Source-owned render
-   operations, present, unified logs, screenshot/runtime artifact и clean relaunch.
+   operations, present, unified logs, screenshot и clean relaunch.

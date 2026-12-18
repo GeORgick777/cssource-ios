@@ -55,13 +55,19 @@ Renderer Link Gate (M1B-B) собирает полный upstream граф че�
 --build-games=$GAME`). Факты, установленные по pinned tree и логам:
 
 - Upstream `.github/workflows/ios-build.yml` предлагает только `portal` и
-  `portal2`; `hl2` (в run `49007239589` проверен до линковки server) и
+  `portal2`; `hl2` (в run `50276074837` собран полностью) и
   `cstrike` в iOS конфигурации upstream не собираются. VScript (`g_pScriptVM`,
   `CBaseEntity::GetScriptDesc()`) — Portal back-port в shared server-коде, его
   исходники в дереве отсутствуют.
 - Run `49007239589`: 1834 translation units, 30 целей слинкованы (включая
   `libengine.dylib`, `libtogl.dylib`, `libclient.dylib`), `libserver.dylib` —
   2 undefined VScript symbols, 342 задачи из 2207 не выполнялись.
+- Run `50276074837` (push, `hl2`, commit `c6da05a3…`): 2207/2207 задач, 47 целей
+  слинкованы с `-Wl,-undefined,error`, 26 файлов установлены в bundle, ad-hoc
+  подпись проверена, упакован `game-SourceEngine-hl2.ipa`.
+- Run `50280717009` (`workflow_dispatch`, `cstrike`, тот же commit): 2275/2275
+  задач, те же 47 целей, 0 ошибок, 26 файлов, `game-SourceEngine-cstrike.ipa`.
+  Gate пройден: линкуются оба target'а (2026-12-18).
 
 Решение:
 
@@ -82,4 +88,8 @@ Renderer Link Gate (M1B-B) собирает полный upstream граф че�
 Последствия: успешная линковка отдельных библиотек (включая `libclient.dylib`)
 не считается доказательством готовности движка или игры; критерием остаются
 полная линковка `hl2` и `cstrike` без unresolved symbols, затем — runtime gates
-M1B-C/D/E.
+M1B-C/D/E. Следующий шаг после link gate — runtime: Simulator-сборка движка
+(`--ios --simulator` в `scripts/waifulib/xcompile.py`), unattended-запуск без
+`IOS_LaunchDialog()` и проверка реальной загрузки dylib, install names и ANGLE
+frameworks по `boot_diag.log`; собранный IPA сам по себе остаётся только build
+artifact.

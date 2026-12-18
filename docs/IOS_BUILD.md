@@ -31,21 +31,29 @@ gates are documented in `docs/MILESTONE_1B_RENDERER_BRINGUP.md`.
 
 Milestone 1B has a separate macOS workflow:
 `.github/workflows/ios-milestone1b-renderer.yml`. It verifies pinned ANGLE device
-and Simulator archives, builds an SDL static archive matrix, then attempts the
-pinned upstream device build. The Apple runner checks release framework minimum
-iOS version and deployment target compatibility. Its ToGLES direct-call
-inventory is source analysis, not a substitute for compile/link or Simulator
-runtime evidence. Overall current gate statuses are in
+and Simulator archives, builds an SDL static archive matrix, then runs the
+pinned upstream device build (`scripts/ios/build-deps.sh` followed by
+`scripts/ios/package-ipa.sh`: waf configure/build/install, install-name fixups,
+framework embedding, ad-hoc codesign, IPA). The `hl2` link gate passed in run
+[50276074837](https://github.com/GeORgick777/cssource-ios/actions/runs/50276074837)
+(2207/2207 waf tasks, 47 linked targets) and the `cstrike` link gate in run
+[50280717009](https://github.com/GeORgick777/cssource-ios/actions/runs/50280717009)
+(2275/2275 waf tasks, the same 47 targets), both on commit `c6da05a3…`. The Apple runner checks release
+framework minimum iOS version and deployment target compatibility. Its ToGLES
+direct-call inventory is source analysis, not a substitute for compile/link or
+Simulator runtime evidence. Overall current gate statuses are in
 `docs/MILESTONE_1B_FINAL_RESULTS.md`.
 
 Workflow запускается по `push`, меняющему сам workflow или `ci/phase3-ios/**`,
-и вручную; изменения docs сборку не триггерят. `push` всегда собирает upstream
-default `hl2` (baseline для сравнения с run `49007239589`), target проекта
-собирается вручную на том же commit:
+и вручную; изменения docs этот workflow не триггерят (Phase 3 workflow по-прежнему
+запускается изменениями пяти перечисленных в нём docs-файлов). `push` всегда
+собирает upstream default `hl2` (baseline для сравнения с run `49007239589`),
+target проекта собирается вручную на том же commit:
 
 ```bash
 gh workflow run ios-milestone1b-renderer.yml --repo GeORgick777/cssource-ios --ref main -f game=cstrike
 gh run list --repo GeORgick777/cssource-ios --workflow ios-milestone1b-renderer.yml
+gh run view RUN_ID --repo GeORgick777/cssource-ios --log > run-RUN_ID.log
 ```
 
 Renderer и Phase 3 workflows используют общую concurrency group `ios-macos-build`
@@ -55,6 +63,22 @@ Renderer и Phase 3 workflows используют общую concurrency group 
 `./waf build --keep` (`ci/phase3-ios/patch_waf_continue_on_error.py`): один run
 сообщает все независимые compile/link ошибки и при наличии любой из них
 завершается с ошибкой.
+
+Artifact `ios-milestone1b-renderer-<sha>` содержит `build/phase3`: логи
+(`logs/source-engine-device.txt` — полный вывод `package-ipa.sh`,
+`logs/source-dependencies-device.txt`), SDL/ANGLE binaries и отчёты. Шаг
+`Inspect` дополнительно снимает Mach-O metadata собранного bundle:
+`reports/engine-bundle.txt` (состав файлов, `codesign -dvvv`,
+`codesign --verify --deep --strict`), `reports/engine-binaries.txt` (список
+`hl2_launcher`, dylib и framework binaries), `reports/engine-mach-o.txt`
+(`lipo -archs`, `vtool -show-build`, `otool -L`, `otool -l`, `nm -u` для каждого
+binary из списка), `reports/engine-SHA256SUMS.txt`; engine-only IPA движка без
+игрового контента копируется в `ipa/game-SourceEngine-<game>.ipa` (upstream
+`ios-build.yml` публикует такой же engine-only IPA). Шаг `Upload` не менялся.
+Runs `50276074837` (`hl2`) и `50280717009` (`cstrike`) выполнялись до этого
+расширения: их artifacts (29 163 263 и 29 978 549 байтов) не содержат
+engine-dylib и IPA, доказательство их сборки — полный лог соответствующего
+run'а.
 
 ## GitHub Actions
 
