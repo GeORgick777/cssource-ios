@@ -13,6 +13,14 @@ on:
           - hl2
           - cstrike
         default: hl2
+      simulator:
+        description: >-
+          After the device build, also build the engine for the iOS Simulator and
+          start it there once without game content (the launch alert is skipped by
+          patch_ios_unattended.py). This is runtime gate M1B-C; it adds about 30
+          minutes and a second macOS job.
+        type: boolean
+        default: false
   push:
     paths:
       - ".github/workflows/ios-milestone1b-renderer.yml"
@@ -96,6 +104,9 @@ jobs:
           python3 ci/phase3-ios/audit_togles_surface.py "$upstream" \
             --output build/phase3/togles-call-surface.json \
             | tee build/phase3/logs/togles-call-surface.txt
+          # After the audits: audit_renderer_backend.py reads the device form of
+          # appframework/sdlmgr.cpp, build-deps.sh and package-ipa.sh.
+          python3 ci/phase3-ios/patch_ios_angle_bundle_load.py "$upstream"
 
       - name: Verify ANGLE release assets for device and Simulator
         shell: bash
@@ -132,6 +143,8 @@ jobs:
       - name: Inspect built engine and dependency artifacts
         if: ${{ always() }}
         shell: bash
+        env:
+          GAME: ${{ github.event.inputs.game || 'hl2' }}
         run: |
           set -u
           upstream=build/source-engine-ios-render-build
@@ -190,5 +203,199 @@ jobs:
         with:
           name: ios-milestone1b-renderer-${{ github.sha }}
           path: build/phase3
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Runtime gate M1B-C (opt-in, workflow_dispatch with simulator=true). The engine is
+  # built a second time, for the iOS Simulator, from the same pinned sources and the
+  # same patch sequence, and started once in a headless Simulator. Without game content
+  # the run can only get as far as the first gameinfo.txt requirement, so the gate
+  # checks everything the engine must do before that: the bundle is a Simulator build,
+  # the launcher stub starts unattended, every AppSystem library loads, the ANGLE
+  # frameworks load from the bundle, the hidden window, the EGL context and the first
+  # three swaps work, and the run ends in that Error() rather than in a crash.
+  simulator-runtime:
+    name: Start the Simulator build in an iOS Simulator (dispatch with simulator=true)
+    needs: renderer-build
+    if: github.event_name == 'workflow_dispatch' && inputs.simulator
+    runs-on: macos-15
+    timeout-minutes: 150
+    env:
+      GAME: ${{ github.event.inputs.game || 'hl2' }}
+      BUNDLE_ID: com.v0idx9.sourceengine.${{ github.event.inputs.game || 'hl2' }}
+    steps:
+      - name: Checkout pinned project tree
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          archive="$RUNNER_TEMP/cssource-ios.tar.gz"
+          curl --fail --retry 3 --location \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output "$archive"
+          tar --extract --gzip --file "$archive" \
+            --strip-components=1 --directory "$GITHUB_WORKSPACE"
+
+      - name: Capture Apple toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p build/phase3/sim/logs
+          {
+            echo "commit=$GITHUB_SHA"
+            sw_vers
+            uname -m
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+            xcrun --sdk iphonesimulator --show-sdk-version
+            xcrun --find clang
+            xcrun clang --version
+            cmake --version
+            python3 --version
+            xcrun simctl list runtimes
+            xcrun simctl list devices available
+          } 2>&1 | tee build/phase3/sim/logs/simulator-toolchain.txt
+
+      - name: Fetch exact upstream and thirdparty sources
+        shell: bash
+        run: |
+          set -euxo pipefail
+          upstream=build/source-engine-ios-render-build
+          sim=build/phase3/sim
+          git clone --filter=blob:none --no-checkout \
+            https://github.com/IHateNumber3/source-engine-ios-render-build.git "$upstream"
+          git -C "$upstream" fetch --depth 1 origin efda7d36c57215bcb0f1e676341e77c448b91a90
+          git -C "$upstream" checkout --detach efda7d36c57215bcb0f1e676341e77c448b91a90
+          git -C "$upstream" submodule update --init --depth 1
+          test "$(git -C "$upstream" rev-parse HEAD)" = efda7d36c57215bcb0f1e676341e77c448b91a90
+          test "$(git -C "$upstream/thirdparty" rev-parse HEAD)" = c5b901ecef515ea068fa8b8a19ca5cd5353905cb
+          test "$(git -C "$upstream/ivp" rev-parse HEAD)" = 47533475e01cbff05fbc3bbe8b4edc485f292cea
+          test "$(git -C "$upstream/lib" rev-parse HEAD)" = 86a66ee92d9fda0a09f54a435e850faa7ab5d0fa
+          # The patch sequence of the device job, in the same order ...
+          python3 ci/tier1-ios/apply_ios_patches.py "$upstream"
+          python3 ci/phase3-ios/apply_phase3_patches.py "$upstream"
+          python3 ci/phase3-ios/patch_waf_missing_vscript.py "$upstream"
+          python3 ci/phase3-ios/patch_vscript_guard.py "$upstream"
+          python3 ci/phase3-ios/generate_spawn_helper_header.py "$upstream"
+          python3 ci/phase3-ios/patch_devshot_local_player.py "$upstream"
+          python3 ci/phase3-ios/patch_point_template_portal_apis.py "$upstream"
+          python3 ci/phase3-ios/patch_non_portal_vscript.py "$upstream"
+          python3 ci/phase3-ios/patch_waf_continue_on_error.py "$upstream"
+          python3 ci/phase3-ios/audit_renderer_backend.py "$upstream" \
+            --output "$sim/renderer-backend-audit.json" \
+            | tee "$sim/logs/renderer-backend-audit.txt"
+          python3 ci/phase3-ios/audit_togles_surface.py "$upstream" \
+            --output "$sim/togles-call-surface.json" \
+            | tee "$sim/logs/togles-call-surface.txt"
+          # ... then the transformations the Simulator run adds. The audits read the
+          # device form of the files, so they run before all three. The retarget only
+          # touches the toolchain file, build-deps.sh, package-ipa.sh and Info.plist,
+          # none of which the other two transformations edit.
+          python3 ci/phase3-ios/patch_ios_angle_bundle_load.py "$upstream"
+          python3 ci/phase3-ios/patch_ios_unattended.py "$upstream"
+          python3 ci/phase3-ios/patch_ios_simulator.py "$upstream"
+
+      - name: Verify ANGLE release assets for device and Simulator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 ci/phase3-ios/verify_angle_assets.py build/phase3/angle \
+            | tee build/phase3/sim/logs/angle-verification.txt
+
+      - name: Build pinned Source AppSystems and renderer for the iOS Simulator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          upstream=build/source-engine-ios-render-build
+          angle=build/phase3/angle/iphonesimulator
+          sim=build/phase3/sim
+          echo "GAME=$GAME" | tee "$sim/logs/source-engine-game.txt"
+          mkdir -p "$upstream/thirdparty/angle/include" "$upstream/Frameworks"
+          cp -R "$angle/include/." "$upstream/thirdparty/angle/include/"
+          cp -R "$angle/libEGL.framework" "$upstream/Frameworks/"
+          cp -R "$angle/libGLESv2.framework" "$upstream/Frameworks/"
+          # scripts/ios/build-deps.sh and package-ipa.sh were retargeted at the Simulator
+          # SDK by patch_ios_simulator.py; they still write lib/ and Payload/ of the tree.
+          bash "$upstream/scripts/ios/build-deps.sh" \
+            2>&1 | tee "$sim/logs/source-dependencies-simulator.txt"
+          bash "$upstream/scripts/ios/package-ipa.sh" \
+            2>&1 | tee "$sim/logs/source-engine-simulator.txt"
+
+      - name: Inspect the Simulator build
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -u
+          upstream=build/source-engine-ios-render-build
+          sim=build/phase3/sim
+          mkdir -p "$sim/reports" "$sim/ipa"
+          app="$upstream/Payload/SourceEngine.app"
+          if [ -d "$app" ]; then
+            {
+              echo "commit=$GITHUB_SHA"
+              echo "game=$GAME"
+              sw_vers
+              xcodebuild -version
+              find "$app" -type f -exec ls -l {} \;
+              codesign -dvvv "$app" 2>&1 || true
+              codesign --verify --deep --strict --verbose=2 "$app" 2>&1 || true
+            } > "$sim/reports/engine-bundle.txt"
+            find "$app" -type f \( -name '*.dylib' -o -name 'hl2_launcher' -o -name 'SDL2' -o -name 'libEGL' -o -name 'libGLESv2' \) -print | sort \
+              > "$sim/reports/engine-binaries.txt"
+            while IFS= read -r binary; do
+              [ -f "$binary" ] || continue
+              {
+                echo "===== $binary ====="
+                xcrun lipo -archs "$binary" 2>&1 || true
+                xcrun vtool -show-build "$binary" 2>&1 || true
+                xcrun otool -L "$binary" 2>&1 || true
+              } >> "$sim/reports/engine-mach-o.txt"
+            done < "$sim/reports/engine-binaries.txt"
+            {
+              xargs -n 1 shasum -a 256 < "$sim/reports/engine-binaries.txt"
+              find "$upstream" -maxdepth 1 -type f -name 'game-*.ipa' -exec shasum -a 256 {} \;
+            } > "$sim/reports/engine-SHA256SUMS.txt"
+            find "$upstream" -maxdepth 1 -type f -name 'game-*.ipa' -exec cp {} "$sim/ipa/" \;
+          fi
+          find "$sim" -type f -not -name SHA256SUMS.txt -print0 \
+            | sort -z | xargs -0 shasum -a 256 > "$sim/reports/SHA256SUMS.txt"
+
+      - name: Start the engine in an iOS Simulator and collect the evidence
+        shell: bash
+        run: |
+          set -euxo pipefail
+          bash ci/phase3-ios/simulator_runtime.sh \
+            build/phase3/sim/runtime \
+            build/source-engine-ios-render-build/Payload/SourceEngine.app \
+            "$BUNDLE_ID"
+
+      - name: Evaluate the Simulator runtime gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          sim=build/phase3/sim
+          runtime="$sim/runtime"
+          # Exit 2 means the evidence was not collected (the previous step did not run
+          # or failed); that is not a verdict on the engine, but it fails the job too.
+          python3 ci/phase3-ios/check_simulator_runtime.py \
+            --build-version "$runtime/build-version.txt" \
+            --boot-diag "$runtime/boot_diag.log" \
+            --console "$runtime/console.txt" \
+            --system-log "$runtime/system-log.txt" \
+            --engine-log "$runtime/engine.log" \
+            --crash-reports "$runtime/crash-reports.txt" \
+            --output "$sim/reports/simulator-runtime-gate.json" \
+            | tee "$sim/logs/simulator-runtime-gate.txt"
+
+      - name: Upload Simulator build logs and runtime evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: ios-milestone1b-simulator-${{ github.sha }}
+          path: build/phase3/sim
           if-no-files-found: warn
           retention-days: 30
