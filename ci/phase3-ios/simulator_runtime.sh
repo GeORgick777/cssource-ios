@@ -15,6 +15,7 @@
 #   system-log.txt      unified log of the process (log show)          unattended start
 #   boot_diag.log       Documents/boot_diag.log of the app container   boot stage
 #   engine.log          engine.log of the run, when it was written     terminal stage
+#   timestamped.log     timestamped.log of the run, when written       run report
 #   crash-reports.txt   crash reports written for the process          stability stage
 #   screenshot.png      the Simulator screen before the process was terminated
 #   run.txt             device, timing and the reason the wait ended
@@ -24,6 +25,25 @@
 #                       of each, signature-probe-crash-reports.txt their crash reports)
 #   host-system-log.txt unified log of the host kernel and amfid around the starts
 #
+# Two starts of the same Simulator build share this script; check_simulator_runtime.py
+# tells them apart with --profile:
+#   content-free   no GAMEINFO_FILE. The first game content requirement, the missing
+#                  hl2/gameinfo.txt, is what ends the start.
+#   lifecycle      GAMEINFO_FILE is copied to hl2/gameinfo.txt of Documents before the
+#                  start and AUTOSTART_ARGS adds -profile, so the start goes past that
+#                  requirement until the process ends by itself or the wait is over.
+#
+# The working directory of the process is Documents: IOS_LaunchDialog() of
+# launcher_main/ios/Launchdiag.m changes to it, and the unattended block of
+# patch_ios_unattended.py does the same before it returns. LauncherMain() cannot change
+# it from there: GetExecutableName() of launcher/launcher.cpp has no POSIX form, so
+# GetBaseDirectory() stays empty and the chdir() to it changes nothing. The engine
+# therefore opens hl2/gameinfo.txt (the default mod of launcher/launcher.cpp; -game is
+# not passed) relative to Documents, and that is where the copy goes. run.txt says
+# whether it got there (gameinfo_fixture=...).
+# timestamped.log lands in the same directory: COM_TimestampedLog() (tier0/dbg.cpp),
+# started by -profile, opens the file relative to the working directory.
+#
 # A process the host kernel kills at exec (run 50319061312: SIGKILL, Code Signature
 # Invalid, before dyld ran) writes neither boot_diag.log nor anything to the log of the
 # device. Its crash report is copied like any other, the probe shows which signature
@@ -31,9 +51,11 @@
 #
 # Usage: simulator_runtime.sh EVIDENCE_DIR APP_BUNDLE BUNDLE_ID
 # Environment: AUTOSTART_ARGS (default "-gl_dump_strings"), WAIT_SECONDS (240),
-# IDLE_SECONDS (60). Exit status 0 once the evidence is collected, whatever the
-# engine did; 1 when it could not be collected (no Simulator, boot or install
-# failure). Written for the /bin/bash 3.2 of the macOS runner.
+# IDLE_SECONDS (60), GAMEINFO_FILE (a gameinfo.txt copied to hl2/gameinfo.txt of
+# Documents before the start: the lifecycle profile). Exit status 0 once the evidence
+# is collected, whatever the engine did; 1 when it could not be collected (no
+# Simulator, boot or install failure, a GAMEINFO_FILE that does not exist). Written
+# for the /bin/bash 3.2 of the macOS runner.
 set -euo pipefail
 
 EVIDENCE="${1:?usage: simulator_runtime.sh EVIDENCE_DIR APP_BUNDLE BUNDLE_ID}"
@@ -43,9 +65,14 @@ BUNDLE_ID="${3:?usage: simulator_runtime.sh EVIDENCE_DIR APP_BUNDLE BUNDLE_ID}"
 AUTOSTART_ARGS="${AUTOSTART_ARGS:--gl_dump_strings}"
 WAIT_SECONDS="${WAIT_SECONDS:-240}"
 IDLE_SECONDS="${IDLE_SECONDS:-60}"
+GAMEINFO_FILE="${GAMEINFO_FILE:-}"
 
 if [ ! -f "$APP/hl2_launcher" ]; then
 	echo "ERROR: $APP/hl2_launcher not found" >&2
+	exit 1
+fi
+if [ -n "$GAMEINFO_FILE" ] && [ ! -f "$GAMEINFO_FILE" ]; then
+	echo "ERROR: GAMEINFO_FILE=$GAMEINFO_FILE not found" >&2
 	exit 1
 fi
 mkdir -p "$EVIDENCE"
@@ -80,18 +107,42 @@ xcrun simctl bootstatus "$udid" -b 2>&1 | tee "$EVIDENCE/boot.txt"
 xcrun simctl uninstall "$udid" "$BUNDLE_ID" >/dev/null 2>&1 || true
 xcrun simctl install "$udid" "$APP" 2>&1 | tee -a "$EVIDENCE/run.txt"
 
-# Documents of the data container receives boot_diag.log (launcher_main/main.cpp, launcher/launcher.cpp).
+# The working directory of the process is Documents (see the header): that is where
+# boot_diag.log (launcher_main/main.cpp, launcher/launcher.cpp) is written.
 container="$(xcrun simctl get_app_container "$udid" "$BUNDLE_ID" data 2>/dev/null || true)"
 documents=""
 if [ -n "$container" ] && [ -d "$container/Documents" ]; then
 	documents="$container/Documents"
-	rm -f "$documents/boot_diag.log" "$documents/engine.log"
 	record "documents=$documents"
+elif [ -n "$container" ] && mkdir -p "$container/Documents" 2>/dev/null; then
+	# IOS_GetDocsDir() (launcher_main/ios/Launchdiag.m) makes Documents when the
+	# application first asks for it, too late for the gameinfo.txt of the lifecycle
+	# start; the container is a directory of the host, so the script makes it. Not yet
+	# seen on a runner: in run 50378640944 Documents existed right after the install.
+	documents="$container/Documents"
+	record "documents=$documents (created by the script before the first start)"
 else
 	record "documents directory not present before the first start"
 fi
-# LauncherMain() makes the bundle directory the working directory (launcher/launcher.cpp) before
-# PreInit() opens engine.log there; the Simulator does not enforce the read-only bundle of a device.
+if [ -n "$documents" ]; then
+	rm -f "$documents/boot_diag.log" "$documents/engine.log" "$documents/timestamped.log"
+fi
+
+# The gameinfo.txt of the lifecycle start goes where the engine opens it (see the
+# header). The copy of an earlier start goes first, whether or not a new one follows,
+# so that the file the engine finds is the one run.txt names.
+if [ -n "$documents" ]; then
+	rm -f "$documents/hl2/gameinfo.txt"
+fi
+if [ -z "$GAMEINFO_FILE" ]; then
+	record "gameinfo_fixture not requested: the start is made without a gameinfo.txt"
+elif [ -z "$documents" ]; then
+	record "gameinfo_fixture not installed: no Documents directory before the first start"
+elif mkdir -p "$documents/hl2" && cp "$GAMEINFO_FILE" "$documents/hl2/gameinfo.txt"; then
+	record "gameinfo_fixture installed hl2/gameinfo.txt sha256=$(shasum -a 256 "$GAMEINFO_FILE" | cut -d ' ' -f 1) bytes=$(wc -c < "$GAMEINFO_FILE" | tr -d '[:space:]')"
+else
+	record "gameinfo_fixture not installed: copying $GAMEINFO_FILE to hl2/gameinfo.txt failed"
+fi
 installed="$(xcrun simctl get_app_container "$udid" "$BUNDLE_ID" app 2>/dev/null || true)"
 record "installed_app=$installed"
 
@@ -136,8 +187,9 @@ while :; do
 done
 record "wait ended after $((SECONDS - started))s: $reason"
 
-# Error() ends in a message box and _exit(1); give a process that just reported its terminal
-# message time to end by itself before it is terminated.
+# A process that just reported its terminal message ends by itself (Error() of the
+# launcher, Sys_Error(), or the return of launchermain() the stub ends the process
+# with): give it time to do so before it is terminated.
 if [ "$reason" = "the process reported its gameinfo.txt requirement" ]; then
 	for _ in 1 2 3 4 5; do
 		kill -0 "$console_pid" 2>/dev/null || break
@@ -180,7 +232,8 @@ if [ -z "$documents" ]; then
 		record "documents=$documents (created by the run)"
 	fi
 fi
-for name in boot_diag.log engine.log; do
+# All three are written to the working directory of the process, Documents.
+for name in boot_diag.log engine.log timestamped.log; do
 	if [ -n "$documents" ] && [ -f "$documents/$name" ]; then
 		cp "$documents/$name" "$EVIDENCE/$name"
 		record "copied $name ($(wc -c < "$EVIDENCE/$name" | tr -d '[:space:]') bytes)"
@@ -194,6 +247,8 @@ if [ ! -f "$EVIDENCE/engine.log" ] && [ -n "$installed" ] && [ -f "$installed/en
 fi
 if [ -n "$documents" ]; then
 	ls -la "$documents" > "$EVIDENCE/documents-listing.txt" 2>&1 || true
+	# What the start left next to the gameinfo.txt it was given.
+	ls -la "$documents/hl2" >> "$EVIDENCE/documents-listing.txt" 2>&1 || true
 fi
 
 # A crashing Simulator application is reported by the host's ReportCrash under the process name.

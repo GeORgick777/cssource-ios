@@ -1,0 +1,21 @@
+// gameinfo.txt of the lifecycle start of the Simulator runtime gate
+// (ci/phase3-ios/simulator_runtime.sh, GAMEINFO_FILE).
+//
+// An original file of this project and not game data: no assets, no Steam AppID.
+// It holds only what LoadGameInfoFile() (public/filesystem_init.cpp of the pinned
+// commit) requires of the file it opens at hl2/gameinfo.txt relative to the working
+// directory, which stays Documents on iOS: a "FileSystem" block with a "SearchPaths"
+// block inside. The one search path resolves to the directory the file is copied to.
+// Behind it COM_InitFilesystem() (engine/common.cpp) reaches its
+// Msg("filesystem BaseDir: ...") line, the marker the lifecycle gate looks for.
+"GameInfo"
+{
+	game	"CSSource-iOS lifecycle fixture"
+	FileSystem
+	{
+		SearchPaths
+		{
+			Game	|gameinfo_path|.
+		}
+	}
+}

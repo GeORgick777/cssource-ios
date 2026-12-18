@@ -1,48 +1,69 @@
 #!/usr/bin/env python3
-"""Evaluate the Simulator runtime gate of the pinned iOS engine from collected evidence.
+"""Evaluate the Simulator runtime gates of the pinned iOS engine from collected evidence.
 
 The renderer workflow builds the engine a second time for the iOS Simulator
-(``simulator-runtime`` job), starts it there without the launch alert and copies
-everything the run produced into ``build/phase3/sim/runtime``. This script reads
-those files and decides whether the run passed; it never runs the engine itself.
+(``simulator-runtime`` job), starts it there without the launch alert and copies everything a
+run produced into an evidence directory (``simulator_runtime.sh``). This script reads those
+files and decides whether the run passed; it never runs the engine itself. No run has game
+content, so the gates check what the engine must do *before* it needs any. Every marker comes
+from the pinned sources, from the project transformations (``patch_ios_angle_bundle_load.py``,
+``patch_ios_skip_reexec.py``, ``patch_ios_exit_after_launcher.py``,
+``patch_ios_fatal_error_markers.py``, ``patch_ios_unattended.py``) or from the run record of
+the lifecycle script.
 
-The gate has no game content, so it checks what the engine must do *before* it
-needs any. Every marker comes from the pinned sources, from
-``patch_ios_angle_bundle_load.py``, ``patch_ios_skip_reexec.py`` or from
-``patch_ios_unattended.py``:
+Two profiles, one per start of the job (``--profile``):
 
-bundle      hl2_launcher was built for the iOS Simulator platform.
-boot        launcher_main/main.cpp and launcher/launcher.cpp wrote the
-            Documents/boot_diag.log markers of the last start up to ``DebugLogger
-            initialized``: the launcher stub stayed in its own process (no re-exec),
-            started unattended, liblauncher.dylib loaded, every AppSystem dylib of
-            CSourceAppSystemGroup::Create() loaded and SetShaderAPI() returned.
-angle       CSDLMgr::Init() loaded both embedded ANGLE frameworks, created the
-            hidden 1280x720 window, the EGL display, context and window surface on
-            the Metal layer, resolved the GL entry points and returned from its
-            three eglSwapBuffers calls (SDL_GL_SwapWindow is a macro there).
-terminal    PreInit() reached its first game content requirement (gameinfo.txt).
-stability   no crash report was written for the process.
+``content-free``  the start of run 50378640944: the engine gets no gameinfo.txt, so the
+                  start ends at its first game content requirement and returns through
+                  LauncherMain().
+    bundle        hl2_launcher was built for the iOS Simulator platform.
+    boot          launcher_main/main.cpp and launcher/launcher.cpp wrote the
+                  Documents/boot_diag.log markers of the last start up to ``DebugLogger
+                  initialized``: the launcher stub stayed in its own process (no re-exec),
+                  started unattended, liblauncher.dylib loaded, every AppSystem dylib of
+                  CSourceAppSystemGroup::Create() loaded and SetShaderAPI() returned.
+    angle         CSDLMgr::Init() loaded both embedded ANGLE frameworks, created the hidden
+                  1280x720 window, the EGL display, context and window surface on the Metal
+                  layer, resolved the GL entry points and returned from its three
+                  eglSwapBuffers calls (SDL_GL_SwapWindow is a macro there).
+    terminal      PreInit() reached its first game content requirement (gameinfo.txt).
+    exit          the process ended by itself, and boot_diag.log names the end: the run
+                  returned -1 and the stub ended the process with the return value of
+                  launchermain().
+    stability     no crash report was written for the process.
 
-A process the host kernel kills at exec (run 50319061312: ``SIGKILL (Code
-Signature Invalid)`` before dyld ran) writes no boot_diag.log and nothing to
-the log of the device. That is a failed boot and a crash report, not a missing
-input: the boot stage fails, the stability stage names the exception, the
-termination and the code signing flags of the report, and the report repeats
-what the host kernel and amfid printed around it (``host-system-log.txt``) and
-which ad-hoc signature forms the probe of the lifecycle script started in.
+``lifecycle``    the start with a gameinfo.txt of this project (``GAMEINFO_FILE`` of the
+                  lifecycle script, no game data), so PreInit() gets past that requirement
+                  and the start goes on until the engine itself ends the process.
+    bundle, boot, angle, stability   as above.
+    gameinfo      the engine accepted the fixture: it reported its base directory
+                  (``filesystem BaseDir:``) and did not report a missing gameinfo.txt.
+    exit          the process ended by itself, and boot_diag.log names the end: a fatal
+                  ``Sys_Error``/``Sys_Exit``/``Error()`` wrote its text, or launchermain()
+                  returned a value other than 0. LauncherMain() returning 0 is a failure
+                  here: without game content the engine cannot have run and quit, so 0 is a
+                  start that gave up without a fatal error (a failed ModInit() returns
+                  RUN_OK). Where the start stopped is reported, not required: the
+                  ``AppSystem stage=`` lines, the fatal text and timestamped.log.
 
-Only stderr markers are checked in order. After LauncherMain() installs its spew
-hook, Msg() is written to stderr; stdout carries printf() and everything the
-default spew function printed before the hook, and when both streams share one
-redirected file stdout may arrive late. Lines such as ``SDL version:`` and the
-``GL_*`` strings of ``-gl_dump_strings`` are therefore kept as information only.
+A process the host kernel kills at exec (run 50319061312: ``SIGKILL (Code Signature
+Invalid)`` before dyld ran) writes no boot_diag.log and nothing to the log of the device.
+That is a failed boot and a crash report, not a missing input: the boot stage fails, the
+stability stage names the exception, the termination and the code signing flags of the
+report, and the report repeats what the host kernel and amfid printed around it
+(``host-system-log.txt``) and which ad-hoc signature forms the probe of the lifecycle script
+started in.
 
-The exit status is 0 only when every stage passed, 1 when a stage failed and 2
-when the lifecycle script left no evidence of a start at all (no console, no
-build version, no crash report list). ``--output`` receives the full report as
-JSON. ``ci/phase3-ios/test_check_simulator_runtime.py`` covers the evaluation
-with synthetic logs.
+Only stderr markers are checked in order. After LauncherMain() installs its spew hook, Msg()
+is written to stderr; stdout carries printf() and everything the default spew function
+printed before the hook, and when both streams share one redirected file stdout may arrive
+late. Lines such as ``SDL version:`` and the ``GL_*`` strings of ``-gl_dump_strings`` are
+therefore kept as information only.
+
+The exit status is 0 only when every stage of the profile passed, 1 when a stage failed and
+2 when the lifecycle script left no evidence of a start at all (no run record, no console, no
+build version, no crash report list). ``--output`` receives the full report as JSON.
+``ci/phase3-ios/test_check_simulator_runtime.py`` covers the evaluation with synthetic logs.
 """
 
 from __future__ import annotations
@@ -94,6 +115,19 @@ BOOT_FAILURES = (
     "Failed to resolve LauncherMain entry point",
     "AddSystems() returned false",
 )
+# Lines behind the boot markers that say how the start ended. The first two carry the return
+# value of the run and of launchermain() (patch_ios_exit_after_launcher.py); the last three are
+# the fatal paths (patch_ios_fatal_error_markers.py): Sys_Error_Internal() writes the first
+# two, the spew hook of the launcher the third.
+RUN_RETURN = "steamApplication.Run() returned "
+LAUNCHER_RETURN = "launchermain() returned "
+LAUNCHER_END = " -- ending the process"
+FATAL_MARKERS = ("Sys_Error: ", "Sys_Exit: ", "Error() ends the process: ")
+
+# simulator_runtime.sh records how the wait for the process ended; only one of the two can
+# be there.
+ENDED_LINE = "the process had ended before simctl terminate"
+TERMINATED_LINE = "the process was still running: terminating it"
 
 # NSLog() of the unattended start (launcher_main/ios/Launchdiag.m after patch_ios_unattended.py).
 UNATTENDED_MARKER = "IOS_LaunchDialog: unattended start, args="
@@ -145,6 +179,10 @@ TERMINAL_PATTERN = re.compile(
     r"Setup file 'gameinfo\.txt' doesn't exist in subdirectory '[^']*'\."
     r"|gameinfo\.txt is missing\."
 )
+# FileSystem_LoadSearchPaths() (public/filesystem_init.cpp) prints this through Msg() once the
+# gameinfo.txt was read and the search paths are about to be loaded: the base directory of the
+# engine follows.
+BASE_DIR_MARKER = "filesystem BaseDir: "
 # Dynamic loader, GL entry point and crash signatures in the console/unified log; reported,
 # never required: Error() exits the process without a crash report.
 LOADER_ERROR_PATTERN = re.compile(
@@ -156,13 +194,26 @@ LOADER_ERROR_PATTERN = re.compile(
 INFORMATION_PATTERN = re.compile(
     r"GL_RENDERER:|GL_RENDERER=|GL_VENDOR:|GL_VERSION:|SDL version: |DIAG: IOS: dlopen"
 )
-STAGES = ("bundle", "boot", "angle", "terminal", "stability")
+# The startup stages of every AppSystem group the engine runs (apply_phase3_patches.py prints
+# them through Msg()), in the order the engine reached them.
+APP_SYSTEM_STAGE_PATTERN = re.compile(r"\[cssource\] AppSystem stage=")
+CONTENT_FREE = "content-free"
+LIFECYCLE = "lifecycle"
+PROFILES: dict[str, tuple[str, ...]] = {
+    CONTENT_FREE: ("bundle", "boot", "angle", "terminal", "exit", "stability"),
+    LIFECYCLE: ("bundle", "boot", "angle", "gameinfo", "exit", "stability"),
+}
 # Written by simulator_runtime.sh whenever it reached the start of the application.
-REQUIRED_INPUTS = ("build_version", "console", "system_log", "crash_reports")
-# May be absent. boot_diag.log and engine.log exist only when the process got that far
-# (no boot_diag.log fails the boot stage); the host log and the probe exist when the host
-# kept a log store and the probe could be built.
-OPTIONAL_INPUTS = ("boot_diag", "engine_log", "host_system_log", "signature_probe")
+REQUIRED_INPUTS = ("build_version", "console", "system_log", "crash_reports", "run_record")
+# May be absent. boot_diag.log and engine.log exist only when the process got that far (no
+# boot_diag.log fails the boot stage); timestamped.log only behind -profile; the host log and
+# the probe exist when the host kept a log store and the probe could be built.
+OPTIONAL_INPUTS = ("boot_diag", "engine_log", "host_system_log", "signature_probe", "timestamped_log")
+# Line limits of the report.
+TEXT_LIMIT = 300
+FATAL_LINES = 8
+STAGE_LINES = 40
+TIMESTAMPED_LINES = 40
 
 # simulator_runtime.sh copies every crash report behind a "===== <path> =====" line, the
 # first 150 lines of the .ips file. Below the .ips header line the fields the verdict
@@ -276,6 +327,51 @@ def last_run(boot_diag: str) -> str:
     while index > 0 and LAUNCH_DIALOG not in boot_diag[starts[index - 1]: starts[index]]:
         index -= 1
     return boot_diag[starts[index]:]
+
+
+def line_values(text: str, marker: str) -> list[str]:
+    """What follows ``marker`` on every line that starts with it, in order."""
+    return [line[len(marker):] for line in text.splitlines() if line.startswith(marker)]
+
+
+def leading_int(value: str) -> int | None:
+    """The integer a marker line carries in front of its text (``%d`` of a boot marker)."""
+    match = re.match(r"\s*(-?\d+)", value)
+    return int(match.group(1)) if match else None
+
+
+def run_record_line(run_record: str, prefix: str) -> str | None:
+    """The last line of run.txt that starts with ``prefix``."""
+    found = [line.strip()[:TEXT_LIMIT] for line in run_record.splitlines() if line.startswith(prefix)]
+    return found[-1] if found else None
+
+
+def run_record_value(run_record: str, key: str) -> str | None:
+    """The value of the last ``key=value`` line of run.txt."""
+    line = run_record_line(run_record, key + "=")
+    return line[len(key) + 1 :] if line else None
+
+
+def fatal_blocks(boot_run: str) -> list[dict]:
+    """Every fatal line of the start with the lines its message continues on.
+
+    The text of Sys_Error()/Error() can hold newlines; the message ends at the empty line
+    that follows it or at the next line of the start that belongs to no message: the entry
+    of a start, the return values, another fatal line (which opens its own block).
+    """
+    blocks: list[dict] = []
+    lines = boot_run.splitlines()
+    for index, line in enumerate(lines):
+        for marker in FATAL_MARKERS:
+            if not line.startswith(marker):
+                continue
+            text = [line[len(marker):].strip()[:TEXT_LIMIT]]
+            for continuation in lines[index + 1 : index + 1 + FATAL_LINES]:
+                if not continuation.strip() or continuation.startswith(FATAL_MARKERS + (RUN_RETURN, LAUNCHER_RETURN, MAIN_ENTRY)):
+                    break
+                text.append(continuation.strip()[:TEXT_LIMIT])
+            blocks.append({"kind": marker.rstrip(": "), "lines": text})
+    return blocks
 
 
 def matching_lines(text: str, pattern: re.Pattern[str], limit: int = 40) -> list[str]:
@@ -436,6 +532,75 @@ def describe_probe(records: list[dict]) -> list[str]:
     return lines
 
 
+def evaluate_exit(profile: str, boot_run: str, run_record: str) -> dict:
+    """How the process ended, and whether boot_diag.log names that end (both profiles)."""
+    lines = run_record.splitlines()
+    ended = ENDED_LINE in lines
+    terminated = TERMINATED_LINE in lines
+    run_returns = [leading_int(value) for value in line_values(boot_run, RUN_RETURN)]
+    launcher_returns = [leading_int(value) for value in line_values(boot_run, LAUNCHER_RETURN)]
+    fatal = fatal_blocks(boot_run)
+    status = run_record_value(run_record, "console_exit_status")
+    stage = {
+        "ended_by_itself": ended,
+        "terminated_by_script": terminated,
+        "run_return": run_returns[-1] if run_returns else None,
+        "launcher_return": launcher_returns[-1] if launcher_returns else None,
+        "fatal": fatal,
+        "console_exit_status": int(status) if status is not None and status.lstrip("-").isdigit() else None,
+        "reason": None,
+    }
+    passed = False
+    if terminated:
+        stage["reason"] = "the script had to terminate the process: it did not end by itself"
+    elif not ended:
+        stage["reason"] = "run.txt does not say how the process ended"
+    elif profile == CONTENT_FREE:
+        # The missing gameinfo.txt ends the run with -1 and LauncherMain() with 0; the stub
+        # ends the process with that value. Any fatal error is another path.
+        if fatal:
+            stage["reason"] = f"a fatal error ended the start: {fatal[0]['kind']}: {fatal[0]['lines'][0]}"
+        elif stage["run_return"] != -1:
+            returned = stage["run_return"] if stage["run_return"] is not None else "nothing"
+            stage["reason"] = f"steamApplication.Run() returned {returned} (expected -1: the missing gameinfo.txt ends the run)"
+        elif stage["launcher_return"] is None:
+            stage["reason"] = "the process ended without the return of launchermain(): boot_diag.log names no end"
+        else:
+            passed = True
+            stage["reason"] = f"the process ended by itself: LauncherMain() returned {stage['launcher_return']} after steamApplication.Run() returned -1"
+    else:
+        # The engine itself ends the process behind a fatal error, or the launcher returns a
+        # value that says the start failed.
+        if fatal:
+            passed = True
+            stage["reason"] = f"the process ended by itself: {fatal[0]['kind']}: {fatal[0]['lines'][0]}"
+        elif stage["launcher_return"] not in (None, 0):
+            passed = True
+            stage["reason"] = f"the process ended by itself: LauncherMain() returned {stage['launcher_return']}"
+        elif stage["launcher_return"] == 0:
+            stage["reason"] = (
+                "LauncherMain() returned 0 without a fatal error: without game content the engine cannot have run and "
+                "quit, so this is a start that gave up and was reported as a clean end"
+            )
+        else:
+            stage["reason"] = "the process ended without a marker: neither a fatal Sys_Error/Sys_Exit/Error() nor a return from launchermain()"
+    stage["passed"] = passed
+    return stage
+
+
+def evaluate_gameinfo(console: str, engine_log: str, run_record: str) -> dict:
+    """Whether the engine got past the gameinfo.txt requirement of the lifecycle start."""
+    base_dirs = [line[line.index(BASE_DIR_MARKER) + len(BASE_DIR_MARKER):].strip()[:TEXT_LIMIT] for line in (console + "\n" + engine_log).splitlines() if BASE_DIR_MARKER in line]
+    terminal = TERMINAL_PATTERN.search(console + "\n" + engine_log)
+    stage = {
+        "base_dir": base_dirs[0] if base_dirs else None,
+        "message": terminal.group(0) if terminal else None,
+        "fixture": run_record_line(run_record, "gameinfo_fixture"),
+    }
+    stage["passed"] = stage["base_dir"] is not None and terminal is None
+    return stage
+
+
 def evaluate(
     build_version: str,
     boot_diag: str,
@@ -445,8 +610,13 @@ def evaluate(
     crash_reports: str,
     host_system_log: str = "",
     signature_probe: str = "",
+    run_record: str = "",
+    timestamped_log: str = "",
+    profile: str = CONTENT_FREE,
 ) -> dict:
-    """Evaluate every stage from the collected log texts."""
+    """Evaluate every stage of ``profile`` from the collected log texts."""
+    if profile not in PROFILES:
+        raise ValueError(f"unknown profile {profile!r}")
     platform = re.search(r"^\s*platform\s+(\S+)", build_version, re.MULTILINE)
     minos = re.search(r"^\s*minos\s+(\S+)", build_version, re.MULTILINE)
     sdk = re.search(r"^\s*sdk\s+(\S+)", build_version, re.MULTILINE)
@@ -475,9 +645,15 @@ def evaluate(
     angle["passed"] = unattended is not None and bool(console_markers) and all(entry["ok"] for entry in console_markers)
 
     combined = console + "\n" + engine_log
-    terminal = TERMINAL_PATTERN.search(combined)
-    terminal_stage = {"message": terminal.group(0) if terminal else None}
-    terminal_stage["passed"] = terminal is not None
+    report: dict = {"profile": profile, "stages": list(PROFILES[profile]), "bundle": bundle, "boot": boot, "angle": angle}
+    if profile == CONTENT_FREE:
+        terminal = TERMINAL_PATTERN.search(combined)
+        terminal_stage = {"message": terminal.group(0) if terminal else None}
+        terminal_stage["passed"] = terminal is not None
+        report["terminal"] = terminal_stage
+    else:
+        report["gameinfo"] = evaluate_gameinfo(console, engine_log, run_record)
+    report["exit"] = evaluate_exit(profile, boot_run, run_record)
 
     reports = parse_crash_reports(crash_reports)
     loader_errors = matching_lines(console + "\n" + system_log, LOADER_ERROR_PATTERN)
@@ -493,30 +669,34 @@ def evaluate(
         "probe": parse_probe(signature_probe),
     }
 
-    report = {
-        "inputs": {
-            "boot_diag_lines": len(boot_diag.splitlines()),
-            "boot_run_lines": len(boot_run.splitlines()),
-            "console_lines": len(console.splitlines()),
-            "system_log_lines": len(system_log.splitlines()),
-            "engine_log_lines": len(engine_log.splitlines()),
-            "host_system_log_lines": len(host_system_log.splitlines()),
-        },
-        "bundle": bundle,
-        "boot": boot,
-        "angle": angle,
-        "terminal": terminal_stage,
-        "stability": stability,
-        "signature": signature,
-        "information": matching_lines(combined, INFORMATION_PATTERN),
+    report["stability"] = stability
+    report["signature"] = signature
+    report["information"] = matching_lines(combined, INFORMATION_PATTERN)
+    report["app_system_stages"] = matching_lines(combined + "\n" + system_log, APP_SYSTEM_STAGE_PATTERN, STAGE_LINES)
+    # What the run recorded about itself and what -profile wrote (COM_TimestampedLog(), the
+    # working directory of the process): reported, never required.
+    report["run"] = {
+        "wait": run_record_line(run_record, "wait ended after "),
+        "autostart_args": run_record_value(run_record, "autostart_args"),
     }
-    report["passed"] = all(report[stage]["passed"] for stage in STAGES)
+    report["timestamped_log"] = [line.strip()[:200] for line in timestamped_log.splitlines() if line.strip()][:TIMESTAMPED_LINES]
+    report["inputs"] = {
+        "boot_diag_lines": len(boot_diag.splitlines()),
+        "boot_run_lines": len(boot_run.splitlines()),
+        "console_lines": len(console.splitlines()),
+        "system_log_lines": len(system_log.splitlines()),
+        "engine_log_lines": len(engine_log.splitlines()),
+        "host_system_log_lines": len(host_system_log.splitlines()),
+        "run_record_lines": len(run_record.splitlines()),
+        "timestamped_log_lines": len(timestamped_log.splitlines()),
+    }
+    report["passed"] = all(report[stage]["passed"] for stage in report["stages"])
     return report
 
 
 def format_report(report: dict) -> str:
     lines = ["Simulator runtime gate: " + ("PASSED" if report["passed"] else "FAILED")]
-    for stage in STAGES:
+    for stage in report["stages"]:
         detail = report[stage]
         status = "PASS" if detail["passed"] else "FAIL"
         if stage == "bundle":
@@ -544,6 +724,13 @@ def format_report(report: dict) -> str:
                 lines.append(f"      MISSING/BAD {entry['marker']} -> {problem}")
         elif stage == "terminal":
             lines.append(f"  {stage:<11} {status}  {detail['message'] or 'gameinfo.txt requirement NOT reached'}")
+        elif stage == "gameinfo":
+            base = f"filesystem BaseDir: {detail['base_dir']}" if detail["base_dir"] is not None else "the engine did not report its base directory: filesystem BaseDir: NOT FOUND"
+            message = f"; {detail['message']}" if detail["message"] else ""
+            lines.append(f"  {stage:<11} {status}  {base}{message}")
+            lines.append(f"      fixture: {detail['fixture'] or 'run.txt does not say whether a gameinfo.txt was installed'}")
+        elif stage == "exit":
+            lines.append(f"  {stage:<11} {status}  {detail['reason']}")
         else:
             lines.append(f"  {stage:<11} {status}  crash reports: {len(detail['crash_reports'])}")
             for item in detail["crash_reports"]:
@@ -554,6 +741,20 @@ def format_report(report: dict) -> str:
                 lines.append('      the process never reached main(): boot_diag.log holds no "--- main() entered"')
             for item in detail["loader_errors"]:
                 lines.append(f"      {item}")
+    exit_stage = report["exit"]
+    if exit_stage["fatal"]:
+        lines.append("  fatal text:")
+        for block in exit_stage["fatal"]:
+            lines.append(f"      {block['kind']}: " + block["lines"][0])
+            lines.extend(f"      {text}" for text in block["lines"][1:])
+    lines.append("  app system stages:")
+    lines.extend(f"      {item}" for item in report["app_system_stages"] or ["(none)"])
+    lines.append("  run:")
+    status = exit_stage["console_exit_status"]
+    lines.append(f"      {report['run']['wait'] or 'run.txt does not say how the wait for the process ended'} (console exit status {status if status is not None else 'unknown'})")
+    lines.append(f"      autostart args: {report['run']['autostart_args'] or '(not recorded)'}")
+    lines.append("  timestamped log:")
+    lines.extend(f"      {item}" for item in report["timestamped_log"] or ["(none)"])
     signature = report["signature"]
     lines.append("  host signature log:")
     if signature["host_log"]:
@@ -573,6 +774,7 @@ def format_report(report: dict) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--profile", choices=tuple(PROFILES), default=CONTENT_FREE, help="which start of the job the evidence holds (default: content-free)")
     parser.add_argument("--build-version", type=Path, required=True, help="vtool -show-build output of hl2_launcher")
     parser.add_argument("--boot-diag", type=Path, required=True, help="Documents/boot_diag.log of the app; absent when the process never reached main()")
     parser.add_argument("--console", type=Path, required=True, help="output of simctl launch --console")
@@ -581,6 +783,8 @@ def main() -> int:
     parser.add_argument("--crash-reports", type=Path, required=True, help="crash reports written during the run")
     parser.add_argument("--host-system-log", type=Path, help="unified log of the host kernel and amfid (log show)")
     parser.add_argument("--signature-probe", type=Path, help="probe_variant=... lines of the signature probe")
+    parser.add_argument("--run-record", type=Path, required=True, help="run.txt of simulator_runtime.sh")
+    parser.add_argument("--timestamped-log", type=Path, help="Documents/timestamped.log of the app (-profile start), if it was written")
     parser.add_argument("--output", type=Path, help="write the JSON report here")
     arguments = parser.parse_args()
 
@@ -595,10 +799,10 @@ def main() -> int:
         return 2
 
     # The order of evaluate()'s parameters.
-    names = ("build_version", "boot_diag", "console", "system_log", "engine_log", "crash_reports", "host_system_log", "signature_probe")
+    names = ("build_version", "boot_diag", "console", "system_log", "engine_log", "crash_reports", "host_system_log", "signature_probe", "run_record", "timestamped_log")
     assert set(names) == set(REQUIRED_INPUTS) | set(OPTIONAL_INPUTS)
     texts = {name: read_text(getattr(arguments, name)) for name in names}
-    report = evaluate(*(texts[name][0] for name in names))
+    report = evaluate(*(texts[name][0] for name in names), profile=arguments.profile)
     report["inputs"].update({name: texts[name][1] for name in names})
     # Whether boot_diag.log was collected at all (read, missing, not provided).
     report["boot"]["log"] = texts["boot_diag"][1]

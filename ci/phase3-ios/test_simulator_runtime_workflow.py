@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Checks the wiring of the Simulator runtime gate in the renderer workflow.
+"""Checks the wiring of the Simulator runtime gates in the renderer workflow.
 
 The ``simulator-runtime`` job of ``.github/workflows/ios-milestone1b-renderer.yml``
-needs Xcode, an iOS Simulator and about 30 minutes of a macOS runner, so it cannot
+needs Xcode, an iOS Simulator and about 40 minutes of a macOS runner, so it cannot
 run here. What can be checked is that the job stays consistent with the scripts it
 calls: both jobs apply the same patch sequence, the audits run before the
 transformations that change the files they read, the Simulator build uses the
-Simulator ANGLE asset and the retargeted scripts, the lifecycle script receives the
-bundle ``package-ipa.sh`` creates, and the gate reads exactly the files the
-lifecycle script collects.
+Simulator ANGLE asset and the retargeted scripts, both starts of the engine receive
+the bundle ``package-ipa.sh`` creates, the lifecycle start gets the gameinfo.txt the
+engine opens, and each gate reads exactly the files its start collected.
 
 The workflow is read as text: the checks pin commands and their order, not the
 structure of every block, so reformatting the YAML does not break them.
@@ -17,14 +17,17 @@ structure of every block, so reformatting the YAML does not break them.
 from __future__ import annotations
 
 import os
-import platform
 import re
-import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 import check_simulator_runtime
+import patch_ios_fatal_error_markers
+import patch_ios_unattended
+# Only the runner: a TestCase imported here would be collected a second time.
+from test_simulator_runtime_script import BashRunner
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -42,9 +45,25 @@ SIMULATOR_JOB = "simulator-runtime"
 FETCH_STEP = "Fetch exact upstream and thirdparty sources"
 BUILD_STEP = "Build pinned Source AppSystems and renderer for the iOS Simulator"
 INSPECT_STEP = "Inspect the Simulator build"
-LIFECYCLE_STEP = "Start the engine in an iOS Simulator and collect the evidence"
-GATE_STEP = "Evaluate the Simulator runtime gate"
+# The Simulator job starts the engine twice: without game content, and with the
+# gameinfo.txt of the lifecycle profile. Each start fills its own evidence directory and
+# is judged by its own gate.
+CONTENT_FREE_STEP = "Start the engine in an iOS Simulator without game content and collect the evidence"
+CONTENT_FREE_GATE_STEP = "Evaluate the content-free Simulator runtime gate"
+LIFECYCLE_STEP = "Start the engine in an iOS Simulator with the lifecycle gameinfo.txt and collect the evidence"
+LIFECYCLE_GATE_STEP = "Evaluate the lifecycle Simulator runtime gate"
 UPLOAD_STEP = "Upload Simulator build logs and runtime evidence"
+EVIDENCE_DIRECTORIES = {
+    CONTENT_FREE_STEP: "build/phase3/sim/runtime",
+    LIFECYCLE_STEP: "build/phase3/sim/runtime-lifecycle",
+}
+GATE_REPORTS = {
+    CONTENT_FREE_GATE_STEP: "simulator-runtime-gate",
+    LIFECYCLE_GATE_STEP: "simulator-lifecycle-gate",
+}
+GAMEINFO_FIXTURE = "ci/phase3-ios/fixtures/hl2/gameinfo.txt"
+LIFECYCLE_AUTOSTART_ARGS = "-gl_dump_strings -nomessagebox -nominidumps -profile"
+LIFECYCLE_WAIT_SECONDS = "360"
 
 # The patch sequence every build of the pinned tree goes through, in order.
 COMMON = (
@@ -63,6 +82,13 @@ AUDITS = ("ci/phase3-ios/audit_renderer_backend.py", "ci/phase3-ios/audit_togles
 # The transformations both iOS builds get after the audits.
 BUNDLE_LOAD = "ci/phase3-ios/patch_ios_angle_bundle_load.py"
 SKIP_REEXEC = "ci/phase3-ios/patch_ios_skip_reexec.py"
+# Both rewrite launcher_main/main.cpp, in blocks that do not overlap.
+EXIT_AFTER_LAUNCHER = "ci/phase3-ios/patch_ios_exit_after_launcher.py"
+# engine/sys_dll.cpp and launcher/launcher.cpp: the text of Sys_Error(), Sys_Exit() and
+# Error() reaches boot_diag.log before _exit(). No other patch of the sequence names
+# either file; audit_renderer_backend.py reads the device form of launcher/launcher.cpp,
+# which is one of the reasons every patch comes after the audits.
+FATAL_MARKERS = "ci/phase3-ios/patch_ios_fatal_error_markers.py"
 # The transformations only the Simulator build gets.
 UNATTENDED = "ci/phase3-ios/patch_ios_unattended.py"
 RETARGET = "ci/phase3-ios/patch_ios_simulator.py"
@@ -76,6 +102,8 @@ GATE_FILES = {
     "crash_reports": "crash-reports.txt",
     "host_system_log": "host-system-log.txt",
     "signature_probe": "signature-probe.txt",
+    "run_record": "run.txt",
+    "timestamped_log": "timestamped.log",
 }
 
 
@@ -154,8 +182,9 @@ class SimulatorRuntimeWorkflowTest(unittest.TestCase):
     def test_both_jobs_run_the_same_patch_sequence(self) -> None:
         device = scripts(step(self.device, FETCH_STEP))
         simulator = scripts(step(self.simulator, FETCH_STEP))
-        self.assertEqual(device, [*COMMON, *AUDITS, BUNDLE_LOAD, SKIP_REEXEC])
-        self.assertEqual(simulator, [*COMMON, *AUDITS, BUNDLE_LOAD, SKIP_REEXEC, UNATTENDED, RETARGET])
+        both = [*COMMON, *AUDITS, BUNDLE_LOAD, SKIP_REEXEC, EXIT_AFTER_LAUNCHER, FATAL_MARKERS]
+        self.assertEqual(device, both)
+        self.assertEqual(simulator, [*both, UNATTENDED, RETARGET])
         # Every script of the sequence exists in the project tree.
         for path in simulator:
             with self.subTest(script=path):
@@ -164,6 +193,25 @@ class SimulatorRuntimeWorkflowTest(unittest.TestCase):
         # retarget is not applied to the tree the device job packages.
         self.assertNotIn(RETARGET, self.device)
         self.assertNotIn(UNATTENDED, self.device)
+
+    def test_the_files_of_the_fatal_markers_are_named_by_no_other_patch(self) -> None:
+        # patch_ios_fatal_error_markers.py anchors on single lines of engine/sys_dll.cpp
+        # and launcher/launcher.cpp. Another patch that edited either file could break
+        # those anchors or see them already rewritten; the audits only read, and they run
+        # before every patch of the sequence.
+        sequence = [*COMMON, *AUDITS, BUNDLE_LOAD, SKIP_REEXEC, EXIT_AFTER_LAUNCHER, FATAL_MARKERS, UNATTENDED, RETARGET]
+        self.assertLess(max(sequence.index(audit) for audit in AUDITS), sequence.index(FATAL_MARKERS))
+        named = set()
+        for path in sequence:
+            source = (ROOT / path).read_text(encoding="utf-8")
+            if re.search(r'"(?:engine/sys_dll\.cpp|launcher/launcher\.cpp)"', source):
+                named.add(path)
+        self.assertEqual(named - set(AUDITS), {FATAL_MARKERS})
+        # The anchor files themselves are what the patch opens.
+        self.assertEqual(
+            {patch_ios_fatal_error_markers.SYS_DLL, patch_ios_fatal_error_markers.LAUNCHER},
+            {"engine/sys_dll.cpp", "launcher/launcher.cpp"},
+        )
 
     def test_both_jobs_check_out_the_same_pinned_sources(self) -> None:
         for name in (DEVICE_JOB, SIMULATOR_JOB):
@@ -244,23 +292,137 @@ class SimulatorRuntimeWorkflowTest(unittest.TestCase):
         )
         self.assertIn("GAME: ${{ github.event.inputs.game || 'hl2' }}\n", self.simulator)
         self.assertIn("upstream=build/source-engine-ios-render-build\n", step(self.simulator, FETCH_STEP))
-        self.assertIn(
-            "bash ci/phase3-ios/simulator_runtime.sh \\\n"
-            "            build/phase3/sim/runtime \\\n"
-            "            build/source-engine-ios-render-build/Payload/SourceEngine.app \\\n"
-            '            "$BUNDLE_ID"\n',
-            step(self.simulator, LIFECYCLE_STEP),
-        )
+        # ... to both starts of the lifecycle script, each into its own evidence directory.
+        for name, directory in EVIDENCE_DIRECTORIES.items():
+            with self.subTest(step=name):
+                self.assertIn(
+                    "bash ci/phase3-ios/simulator_runtime.sh \\\n"
+                    f"            {directory} \\\n"
+                    "            build/source-engine-ios-render-build/Payload/SourceEngine.app \\\n"
+                    '            "$BUNDLE_ID"\n',
+                    step(self.simulator, name),
+                )
 
-    def test_gate_reads_the_files_the_lifecycle_collects(self) -> None:
-        gate = step(self.simulator, GATE_STEP)
+    def test_lifecycle_start_gets_the_fixture_and_the_profile_arguments(self) -> None:
         lifecycle = step(self.simulator, LIFECYCLE_STEP)
-        # The gate runs whatever the lifecycle step did; exit 2 covers missing evidence.
-        self.assertRegex(gate, r"(?m)^        if: \$\{\{ always\(\) \}\}$")
-        self.assertNotIn("always()", lifecycle)
+        content_free = step(self.simulator, CONTENT_FREE_STEP)
+        self.assertTrue((ROOT / GAMEINFO_FIXTURE).is_file(), GAMEINFO_FIXTURE)
+        # Given to the lifecycle script as the environment of the step, relative to the
+        # checkout; the content-free start asks for none of it and keeps the defaults.
+        self.assertIn(f"          GAMEINFO_FILE: {GAMEINFO_FIXTURE}\n", lifecycle)
+        self.assertIn(f'          AUTOSTART_ARGS: "{LIFECYCLE_AUTOSTART_ARGS}"\n', lifecycle)
+        self.assertIn(f'          WAIT_SECONDS: "{LIFECYCLE_WAIT_SECONDS}"\n', lifecycle)
+        for setting in ("GAMEINFO_FILE", "AUTOSTART_ARGS", "WAIT_SECONDS"):
+            with self.subTest(setting=setting):
+                self.assertNotIn(setting, content_free)
+        # -nomessagebox and -nominidumps: a fatal Sys_Error() neither waits behind a
+        # message box nor ends in the SIGTRAP of the minidump branch, so the process ends
+        # in _exit() on its own. -profile starts COM_TimestampedLog(): timestamped.log
+        # of the working directory.
+        self.assertEqual(LIFECYCLE_AUTOSTART_ARGS.split(), ["-gl_dump_strings", "-nomessagebox", "-nominidumps", "-profile"])
+        # The lifecycle start answers the next question whatever the content-free gate
+        # said: only a cancelled job stops it. The first start follows a successful build.
+        self.assertRegex(lifecycle, r"(?m)^        if: \$\{\{ !cancelled\(\) \}\}$")
+        self.assertNotRegex(content_free, r"(?m)^        if:")
         names = step_names(self.simulator)
-        self.assertLess(names.index(LIFECYCLE_STEP), names.index(GATE_STEP))
-        self.assertLess(names.index(GATE_STEP), names.index(UPLOAD_STEP))
+        order = [names.index(name) for name in (CONTENT_FREE_STEP, CONTENT_FREE_GATE_STEP, LIFECYCLE_STEP, LIFECYCLE_GATE_STEP, UPLOAD_STEP)]
+        self.assertEqual(order, sorted(order))
+
+    def test_fixture_is_the_file_the_engine_opens(self) -> None:
+        require_upstream()
+        fixture = (ROOT / GAMEINFO_FIXTURE).read_bytes()
+        self.assertNotIn(b"\r", fixture)
+        self.assertTrue(fixture.endswith(b"\n"))
+        # An original file of the project: no Steam AppID and no path into game content.
+        text = fixture.decode("utf-8")
+        self.assertNotIn("SteamAppId", text)
+        self.assertNotIn("ToolsAppId", text)
+        # LoadGameInfoFile() (public/filesystem_init.cpp) reads the file with KeyValues
+        # and wants a "FileSystem" block with a "SearchPaths" block inside.
+        filesystem_init = pinned("show", "HEAD:public/filesystem_init.cpp").decode()
+        self.assertIn('pFileSystemInfo = pMainFile->FindKey( "FileSystem" );\n', filesystem_init)
+        self.assertIn('pSearchPaths = pFileSystemInfo->FindKey( "SearchPaths" );\n', filesystem_init)
+        self.assertIn('\tFileSystem\n\t{\n\t\tSearchPaths\n\t\t{\n', text)
+        # The one search path is the directory of the file itself: |gameinfo_path|. is
+        # resolved against the directory gameinfo.txt was found in.
+        self.assertIn("\t\t\tGame\t|gameinfo_path|.\n", text)
+        self.assertEqual(text.count("|gameinfo_path|"), 1)
+        self.assertIn('\t#define GAMEINFOPATH_TOKEN\t\t"|gameinfo_path|"\n', filesystem_init)
+        self.assertIn("\t\tif ( Q_stristr( pLocation, GAMEINFOPATH_TOKEN ) == pLocation )\n", filesystem_init)
+        self.assertIn("pszBaseDir = initInfo.m_pDirectoryName;\n", filesystem_init)
+        # ... and it is the line behind which COM_InitFilesystem() prints the marker of
+        # the gameinfo stage of the gate.
+        self.assertIn('\tMsg("filesystem BaseDir: %s\\n", baseDir);\n', filesystem_init)
+        common = pinned("show", "HEAD:engine/common.cpp").decode()
+        self.assertIn("\tFileSystem_LoadSearchPaths( initInfo );\n", common)
+
+    def test_engine_opens_hl2_gameinfo_of_the_working_directory(self) -> None:
+        # Why the fixture goes to Documents/hl2/gameinfo.txt and nowhere else.
+        require_upstream()
+        launcher = pinned("show", "HEAD:launcher/launcher.cpp").decode()
+        launchdiag = pinned("show", "HEAD:launcher_main/ios/Launchdiag.m").decode()
+        # The mod directory is the -game parameter or the default, hl2; the gate passes
+        # no -game, whatever game the job builds.
+        self.assertIn('#define DEFAULT_HL2_GAMEDIR\t"hl2"\n', launcher)
+        self.assertIn('\t\treturn CommandLine()->ParmValue( "-game", DEFAULT_HL2_GAMEDIR );\n', launcher)
+        self.assertNotIn("-game", LIFECYCLE_AUTOSTART_ARGS)
+        # LauncherMain() cannot change the working directory: on a POSIX build
+        # GetExecutableName() has no form, so GetBaseDirectory() stays empty.
+        self.assertIn("bool GetExecutableName( char *out, int outSize )\n{\n#ifdef WIN32\n", launcher)
+        self.assertIn("#else\n\treturn false;\n#endif\n}\n", launcher)
+        self.assertIn("\t_chdir( GetBaseDirectory() );\n", launcher)
+        # The working directory is Documents: IOS_LaunchDialog() changes to it, and the
+        # unattended start, the only one the gate makes, does the same in its own block.
+        # The block is what patch_launchdiag() makes of the pinned file: the chdir is
+        # followed by a return, and both come before the alert of the dialog path.
+        self.assertIn("\t[[NSFileManager defaultManager] changeCurrentDirectoryPath:workingDir];\n", launchdiag)
+        with tempfile.TemporaryDirectory() as scratch:
+            source = Path(scratch) / patch_ios_unattended.LAUNCHDIAG
+            source.parent.mkdir(parents=True)
+            source.write_bytes(pinned("show", f"HEAD:{patch_ios_unattended.LAUNCHDIAG}"))
+            self.assertTrue(patch_ios_unattended.patch_launchdiag(source))
+            patched = source.read_text(encoding="utf-8")
+            self.assertFalse(patch_ios_unattended.patch_launchdiag(source))
+        chdir = patched.index("\t\t[[NSFileManager defaultManager] changeCurrentDirectoryPath:autoWorkingDir];\n")
+        self.assertIn("IOS_GetDocsDir()", patched[patched.index("const char *autoStartArgs = getenv(\"IOS_AUTOSTART_ARGS\");") : chdir])
+        returned = patched.index("\t\treturn;\n", chdir)
+        alert = patched.index(patch_ios_unattended.ALERT_ANCHOR.decode(), chdir)
+        self.assertLess(chdir, returned)
+        self.assertLess(returned, alert)
+        # LocateGameInfoFile() looks for the file by that name in the mod directory,
+        # relative to the working directory, and reads it from there.
+        filesystem_init = pinned("show", "HEAD:public/filesystem_init.cpp").decode()
+        self.assertIn("\t\tbool bExists = DoesFileExistIn( fsInfo.m_pDirectoryName, GAMEINFO_FILENAME );\n", filesystem_init)
+        self.assertIn('#define GAMEINFO_FILENAME\t\t\t"gameinfo.txt"\n', filesystem_init)
+        self.assertIn('\tQ_strncpy( gameinfoFilename, pDirectoryName, sizeof( gameinfoFilename ) );\n\tQ_AppendSlash( gameinfoFilename, sizeof( gameinfoFilename ) );\n\tQ_strncat( gameinfoFilename, GAMEINFO_FILENAME, sizeof( gameinfoFilename ), COPY_ALL_CHARACTERS );\n', filesystem_init)
+        self.assertIn('\tpMainFile = ReadKeyValuesFile( gameinfoFilename );\n', filesystem_init)
+        self.assertIn('\tFILE *fp = fopen( pFilename, "rb" );\n', filesystem_init)
+        # ... and the lifecycle script puts the fixture exactly there, before the start.
+        self.assertIn('cp "$GAMEINFO_FILE" "$documents/hl2/gameinfo.txt"', self.lifecycle)
+        self.assertIn('rm -f "$documents/hl2/gameinfo.txt"\n', self.lifecycle)
+        before, after = self.lifecycle.split('SIMCTL_CHILD_IOS_AUTOSTART_ARGS="$AUTOSTART_ARGS" xcrun simctl launch --console', 1)
+        self.assertIn('cp "$GAMEINFO_FILE" "$documents/hl2/gameinfo.txt"', before)
+        self.assertNotIn('cp "$GAMEINFO_FILE"', after)
+
+    def test_profile_argument_makes_the_engine_write_timestamped_log(self) -> None:
+        # -profile is the only argument of the lifecycle start that adds evidence:
+        # COM_TimestampedLog() then appends to timestamped.log of the working directory.
+        require_upstream()
+        dbg = pinned("show", "HEAD:tier0/dbg.cpp").decode()
+        self.assertIn('s_bShouldLog = ( IsX360() || CommandLine()->CheckParm( "-profile" ) ) ? true : false;\n', dbg)
+        self.assertIn('\t\t\tFILE* fp = fopen( "timestamped.log", "at+" );\n', dbg)
+        self.assertIn("-profile", LIFECYCLE_AUTOSTART_ARGS)
+        # The three logs are copied from Documents by one loop over their names, so the
+        # file -profile adds is collected with the other two and removed before a start.
+        loop = "for name in boot_diag.log engine.log timestamped.log; do\n"
+        self.assertEqual(self.lifecycle.count(loop), 1)
+        body = self.lifecycle.split(loop, 1)[1].split("\ndone\n", 1)[0]
+        self.assertIn('[ -f "$documents/$name" ]', body)
+        self.assertIn('cp "$documents/$name" "$EVIDENCE/$name"', body)
+        self.assertIn('rm -f "$documents/boot_diag.log" "$documents/engine.log" "$documents/timestamped.log"\n', self.lifecycle)
+        self.assertLess(self.lifecycle.index('rm -f "$documents/boot_diag.log"'), self.lifecycle.index("xcrun simctl launch --console"))
+
+    def test_each_gate_reads_the_files_its_start_collects(self) -> None:
         self.assertEqual(
             set(GATE_FILES), set(check_simulator_runtime.REQUIRED_INPUTS + check_simulator_runtime.OPTIONAL_INPUTS)
         )
@@ -268,19 +430,37 @@ class SimulatorRuntimeWorkflowTest(unittest.TestCase):
             tuple(name for name in GATE_FILES if name in check_simulator_runtime.REQUIRED_INPUTS),
             check_simulator_runtime.REQUIRED_INPUTS,
         )
-        self.assertEqual(
-            scripts(gate),
-            ["ci/phase3-ios/check_simulator_runtime.py"],
-        )
-        for name, file in GATE_FILES.items():
-            with self.subTest(input=name):
-                # argparse accepts the gate inputs as --build-version and so on.
-                self.assertIn(f'--{name.replace("_", "-")} "$runtime/{file}"', gate)
-                # ... and the lifecycle script names that very file.
-                self.assertIn(file, self.lifecycle)
-        self.assertIn('--output "$sim/reports/simulator-runtime-gate.json"', gate)
-        self.assertIn('runtime="$sim/runtime"\n', gate)
-        self.assertIn("set -o pipefail\n", gate)
+        names = step_names(self.simulator)
+        for start, gate_step, profile in (
+            (CONTENT_FREE_STEP, CONTENT_FREE_GATE_STEP, check_simulator_runtime.CONTENT_FREE),
+            (LIFECYCLE_STEP, LIFECYCLE_GATE_STEP, check_simulator_runtime.LIFECYCLE),
+        ):
+            gate = step(self.simulator, gate_step)
+            # The directory of the evidence follows from the start the gate reads.
+            directory = EVIDENCE_DIRECTORIES[start].split("/sim/", 1)[1]
+            # The gate runs whatever the start did; exit 2 covers missing evidence.
+            self.assertRegex(gate, r"(?m)^        if: \$\{\{ always\(\) \}\}$")
+            self.assertNotIn("always()", step(self.simulator, start))
+            self.assertLess(names.index(start), names.index(gate_step))
+            self.assertLess(names.index(gate_step), names.index(UPLOAD_STEP))
+            self.assertEqual(scripts(gate), ["ci/phase3-ios/check_simulator_runtime.py"])
+            self.assertIn(f"--profile {profile} \\\n", gate)
+            self.assertIn(f'runtime="$sim/{directory}"\n', gate)
+            # ... and the lifecycle script names that very file. The content-free start
+            # is made without -profile and writes no timestamped.log, so its gate does
+            # not name that one.
+            for name, file in GATE_FILES.items():
+                if name == "timestamped_log" and start == CONTENT_FREE_STEP:
+                    continue
+                with self.subTest(gate=gate_step, input=name):
+                    # argparse accepts the gate inputs as --build-version and so on.
+                    self.assertIn(f'--{name.replace("_", "-")} "$runtime/{file}"', gate)
+                    self.assertIn(file, self.lifecycle)
+            self.assertIn(f'--output "$sim/reports/{GATE_REPORTS[gate_step]}.json"', gate)
+            self.assertIn(f'| tee "$sim/logs/{GATE_REPORTS[gate_step]}.txt"', gate)
+            self.assertIn("set -o pipefail\n", gate)
+        self.assertNotIn("--timestamped-log", step(self.simulator, CONTENT_FREE_GATE_STEP))
+        self.assertNotIn("--profile content-free", step(self.simulator, LIFECYCLE_GATE_STEP))
         upload = step(self.simulator, UPLOAD_STEP)
         self.assertRegex(upload, r"(?m)^        if: \$\{\{ always\(\) \}\}$")
         self.assertIn("          name: ios-milestone1b-simulator-${{ github.sha }}\n", upload)
@@ -320,7 +500,7 @@ class SimulatorRuntimeWorkflowTest(unittest.TestCase):
         self.assertEqual(self.lifecycle.count(lookup), 2)
         self.assertIn('if [ -z "$documents" ]; then\n', after)
         self.assertIn('documents="$container/Documents"\n', after)
-        copies = after.split("for name in boot_diag.log engine.log; do", 1)[1]
+        copies = after.split("for name in boot_diag.log engine.log timestamped.log; do", 1)[1]
         self.assertIn('[ -n "$documents" ] && [ -f "$documents/$name" ]', copies)
 
     def test_lifecycle_collects_the_signature_evidence_of_a_kill_at_exec(self) -> None:
@@ -431,25 +611,54 @@ class SimulatorRuntimeWorkflowTest(unittest.TestCase):
         self.assertEqual(simulator["env"]["BUNDLE_ID"], "com.v0idx9.sourceengine.${{ github.event.inputs.game || 'hl2' }}")
         self.assertEqual(step_names(self.simulator), [step["name"] for step in simulator["steps"]])
         # Every run script of the job is a bash block; the YAML keeps its lines verbatim.
-        for name, text in (
-            (LIFECYCLE_STEP, step(self.simulator, LIFECYCLE_STEP)),
-            (GATE_STEP, step(self.simulator, GATE_STEP)),
-            (BUILD_STEP, step(self.simulator, BUILD_STEP)),
+        for name in (
+            CONTENT_FREE_STEP,
+            CONTENT_FREE_GATE_STEP,
+            LIFECYCLE_STEP,
+            LIFECYCLE_GATE_STEP,
+            BUILD_STEP,
         ):
             parsed = next(step for step in simulator["steps"] if step["name"] == name)["run"]
             with self.subTest(step=name):
-                self.assertEqual(scripts(parsed), scripts(text))
+                self.assertEqual(scripts(parsed), scripts(step(self.simulator, name)))
                 self.assertTrue(parsed.startswith("set -"), parsed[:40])
-        gate = next(step for step in simulator["steps"] if step["name"] == GATE_STEP)
-        self.assertEqual(gate["if"], "${{ always() }}")
+        by_name = {step["name"]: step for step in simulator["steps"]}
+        for gate_step in (CONTENT_FREE_GATE_STEP, LIFECYCLE_GATE_STEP):
+            with self.subTest(step=gate_step):
+                self.assertEqual(by_name[gate_step]["if"], "${{ always() }}")
+        lifecycle = by_name[LIFECYCLE_STEP]
+        self.assertEqual(lifecycle["if"], "${{ !cancelled() }}")
+        # The step environment reaches the script as strings.
+        self.assertEqual(
+            lifecycle["env"],
+            {
+                "AUTOSTART_ARGS": LIFECYCLE_AUTOSTART_ARGS,
+                "WAIT_SECONDS": LIFECYCLE_WAIT_SECONDS,
+                "GAMEINFO_FILE": GAMEINFO_FIXTURE,
+            },
+        )
+        self.assertNotIn("if", by_name[CONTENT_FREE_STEP])
+        self.assertNotIn("env", by_name[CONTENT_FREE_STEP])
+        # Both starts run after the Simulator build, each gate right after its start.
+        order = [step["name"] for step in simulator["steps"]]
+        self.assertEqual(
+            [order.index(name) for name in (BUILD_STEP, CONTENT_FREE_STEP, CONTENT_FREE_GATE_STEP, LIFECYCLE_STEP, LIFECYCLE_GATE_STEP, UPLOAD_STEP)],
+            sorted(order.index(name) for name in (BUILD_STEP, CONTENT_FREE_STEP, CONTENT_FREE_GATE_STEP, LIFECYCLE_STEP, LIFECYCLE_GATE_STEP, UPLOAD_STEP)),
+        )
 
     def test_lifecycle_script_parses_in_bash(self) -> None:
-        if platform.system() == "Windows":
-            self.skipTest("bash of WSL cannot be given a Windows path; checked separately with wsl bash -n")
-        bash = shutil.which("bash")
-        if bash is None:
-            self.skipTest("bash is not available")
-        result = subprocess.run([bash, "-n", str(LIFECYCLE)], capture_output=True, text=True)
+        # Native bash, or the bash of WSL given the path the way the behavioural test
+        # does it (test_simulator_runtime_script.py).
+        runner = BashRunner.discover()
+        if runner is None:
+            self.skipTest("bash is not available (on Windows: the WSL distribution)")
+        result = subprocess.run(
+            [*runner.command, "-n", runner.path(LIFECYCLE)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
