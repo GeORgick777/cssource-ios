@@ -13,6 +13,21 @@ then receives ``--ios --simulator --togles --angle``, which makes
 ``scripts/waifulib/xcompile.py`` select the ``iphonesimulator`` SDK and the
 ``aarch64-apple-ios-simulator`` target by itself.
 
+The one difference in packaging is the signature of the bundle. Run
+50319061312 packaged ``hl2_launcher`` as the device build does, ad-hoc with
+the ``get-task-allow`` entitlements of ``launcher_main/ios/entitlements-adhoc.plist``
+on the main executable and on the bundle, and the host kernel killed the
+process at its only exec, before dyld ran (``SIGKILL (Code Signature Invalid)``,
+termination namespace ``CODESIGNING``, ``Taskgated Invalid Signature``). The
+entitlement-free build of the Phase 3 application started on the macOS CI
+runner (run 50315232897).
+The Simulator bundle is therefore signed without entitlements; the dylibs and
+the frameworks are signed as before, and ``codesign --verify`` stays. Whether
+the entitlements are what the host rejected is not established, the policy
+behind the kill is not public: ``simulator_runtime.sh`` records the kernel's
+reason from the host log and starts a small probe in all three signature
+forms next to the engine.
+
 Apply it only to a tree dedicated to the Simulator build. The device job keeps
 running the unmodified scripts, and ``audit_renderer_backend.py`` reads the
 device form of ``package-ipa.sh``, so audits must run before this
@@ -33,6 +48,12 @@ DEVICE_PLATFORM = b"<string>iPhoneOS</string>"
 SIMULATOR_PLATFORM = b"<string>iPhoneSimulator</string>"
 WAF_DEVICE_FLAGS = b"\t--ios --togles --angle \\\n"
 WAF_SIMULATOR_FLAGS = b"\t--ios --simulator --togles --angle \\\n"
+# The two ad-hoc signing passes of the device bundle carry its entitlements; the Simulator
+# bundle takes the same two passes without them.
+ENTITLED_LAUNCHER = b'codesign --force --sign - --timestamp=none --entitlements "$ENTITLEMENTS" "$APP_DIR/hl2_launcher"\n'
+PLAIN_LAUNCHER = b'codesign --force --sign - --timestamp=none "$APP_DIR/hl2_launcher"\n'
+ENTITLED_BUNDLE = b'codesign --force --sign - --timestamp=none --entitlements "$ENTITLEMENTS" "$APP_DIR"\n'
+PLAIN_BUNDLE = b'codesign --force --sign - --timestamp=none "$APP_DIR"\n'
 
 # Relative path -> (original bytes, replacement bytes, expected occurrences).
 RETARGETS: dict[str, tuple[tuple[bytes, bytes, int], ...]] = {
@@ -52,6 +73,8 @@ RETARGETS: dict[str, tuple[tuple[bytes, bytes, int], ...]] = {
     "scripts/ios/package-ipa.sh": (
         (DEVICE_SDK_QUERY, SIMULATOR_SDK_QUERY, 1),
         (WAF_DEVICE_FLAGS, WAF_SIMULATOR_FLAGS, 1),
+        (ENTITLED_LAUNCHER, PLAIN_LAUNCHER, 1),
+        (ENTITLED_BUNDLE, PLAIN_BUNDLE, 1),
     ),
     "launcher_main/ios/Info.plist": (
         (b"\t\t" + DEVICE_PLATFORM + b"\n", b"\t\t" + SIMULATOR_PLATFORM + b"\n", 1),

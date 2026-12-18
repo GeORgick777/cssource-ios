@@ -115,6 +115,54 @@ SYSTEM_LOG = (
     "2026-12-18 12:00:01.000 Df hl2_launcher[501:2000] IOS_LaunchDialog: unattended start, args=\"-dev 2 -log -gl_dump_strings\"\n"
 )
 
+# The run 50319061312 evidence, reduced: the crash report as simulator_runtime.sh copies it
+# (the "===== <path> =====" line, the .ips header line and the body lines the verdict reads,
+# values unchanged), the console of the denied launch and the signature probe lines of the
+# lifecycle script for a host that starts the two forms without a kill and not the third.
+CRASH_REPORT = """\
+===== /Users/runner/Library/Logs/DiagnosticReports/hl2_launcher-2026-12-18-152654.ips =====
+{"app_name":"hl2_launcher","timestamp":"2026-12-18 15:26:54.00 +0000","app_version":"1.0","bug_type":"309","os_version":"macOS 15.8.3"},
+{
+  "captureTime" : "2026-12-18 15:26:50.0344 +0000",
+  "pid" : 46163,
+  "procLaunch" : "2026-12-18 15:26:49.7741 +0000",
+  "procName" : "hl2_launcher",
+  "procPath" : "\\/Users\\/USER\\/Library\\/Developer\\/CoreSimulator\\/Devices\\/FC67E6B0\\/data\\/Containers\\/Bundle\\/Application\\/0443B341\\/SourceEngine.app\\/hl2_launcher",
+  "parentProc" : "launchd_sim",
+  "parentPid" : 43805,
+  "responsibleProc" : "SimulatorTrampoline",
+  "codeSigningID" : "",
+  "codeSigningTeamID" : "",
+  "codeSigningFlags" : 16777216,
+  "sip" : "disabled",
+  "exception" : {"codes":"0x0000000000000000, 0x0000000000000000","rawCodes":[0,0],"type":"EXC_CRASH","signal":"SIGKILL (Code Signature Invalid)"},
+  "termination" : {"flags":66,"code":1,"namespace":"CODESIGNING","indicator":"Taskgated Invalid Signature"},
+  "faultingThread" : 0,
+  "threads" : [{"triggered":true,"id":149773,"threadState":{"x":[{"value":0}]}}]
+}
+"""
+CRASH_PATH = "/Users/runner/Library/Logs/DiagnosticReports/hl2_launcher-2026-12-18-152654.ips"
+DENIED_CONSOLE = "Simulator device failed to launch com.v0idx9.sourceengine.hl2. The request was denied by service delegate (SBMainWorkspace).\n"
+PROBE = (
+    "probe_variant=linker probe_signature=flags=0x20002(adhoc,linker-signed) probe_exit=0 probe_stopped_after_120s=no probe_main_ran=yes probe_crash=none\n"
+    "probe_variant=adhoc probe_signature=flags=0x2(adhoc) probe_exit=0 probe_stopped_after_120s=no probe_main_ran=yes probe_crash=none\n"
+    'probe_variant=adhoc-entitlements probe_signature=flags=0x2(adhoc) probe_exit=1 probe_stopped_after_120s=no probe_main_ran=no '
+    'probe_crash="termination" : {"flags":66,"code":1,"namespace":"CODESIGNING","indicator":"Taskgated Invalid Signature"}\n'
+)
+# log show --style compact of the host; the amfid and kernel messages are worded as in the
+# public logs of ad-hoc signatures that were rejected (not from run 50319061312, whose host
+# log was not collected).
+HOST_LOG = (
+    "Timestamp                       (CDT)     Thread    Type    Activity    PID    TTL\n"
+    "2026-12-18 15:26:49.795 Df amfid[2134:1e2b3c4] /Users/runner/Library/Developer/CoreSimulator/Devices/FC67E6B0/data/Containers/Bundle/Application/0443B341/SourceEngine.app/hl2_launcher not valid: "
+    "Error Domain=AppleMobileFileIntegrityError Code=-424 \"The file is adhoc signed but contains restricted entitlements\" UserInfo={NSURL=file:///Users/runner/Library/Developer/CoreSimulator/Devices/FC67E6B0/data/Containers/Bundle/Application/0443B341/SourceEngine.app/hl2_launcher}\n"
+    "2026-12-18 15:26:49.801 Df kernel[0:1a2b3c4] mac_vnode_check_signature: /Users/runner/Library/Developer/CoreSimulator/Devices/FC67E6B0/data/Containers/Bundle/Application/0443B341/SourceEngine.app/hl2_launcher: "
+    "code signature validation failed fatally: When validating /Users/runner/Library/Developer/CoreSimulator/Devices/FC67E6B0/data/Containers/Bundle/Application/0443B341/SourceEngine.app/hl2_launcher:\n"
+    "Code has restricted entitlements, but the validation of its code signature failed.\n"
+    "2026-12-18 15:26:49.802 Df kernel[0:1a2b3c5] proc 46163: load code signature error 4 for file \"hl2_launcher\"\n"
+    "2026-12-18 15:27:40.100 Df kernel[0:1a2b3c6] PMRD: idle exit\n"
+)
+
 
 def boot_text() -> str:
     return "\n".join(BOOT_LINES) + "\n"
@@ -124,8 +172,31 @@ def console_text() -> str:
     return "\n".join(CONSOLE_LINES) + "\n"
 
 
-def evaluate(build_version: str = BUILD_VERSION, boot: str | None = None, console: str | None = None, system_log: str = SYSTEM_LOG, engine_log: str = "", crash: str = "") -> dict:
-    return gate.evaluate(build_version, boot_text() if boot is None else boot, console_text() if console is None else console, system_log, engine_log, crash)
+def evaluate(
+    build_version: str = BUILD_VERSION,
+    boot: str | None = None,
+    console: str | None = None,
+    system_log: str = SYSTEM_LOG,
+    engine_log: str = "",
+    crash: str = "",
+    host_log: str = "",
+    probe: str = "",
+) -> dict:
+    return gate.evaluate(
+        build_version,
+        boot_text() if boot is None else boot,
+        console_text() if console is None else console,
+        system_log,
+        engine_log,
+        crash,
+        host_log,
+        probe,
+    )
+
+
+def killed_at_exec() -> dict:
+    """The evidence of a start the host kernel ended at exec: no boot_diag.log, no device log."""
+    return evaluate(boot="", console=DENIED_CONSOLE, system_log="", crash=CRASH_REPORT, host_log=HOST_LOG, probe=PROBE)
 
 
 def failing_markers(stage: dict) -> list[str]:
@@ -447,10 +518,225 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         report = evaluate(crash=crash)
         self.assertFalse(report["passed"])
         self.assertFalse(report["stability"]["passed"])
-        self.assertEqual(report["stability"]["crash_reports"], [crash.strip()])
+        # A file that only names its reports, one path per line, is still read as such.
+        self.assertEqual(
+            report["stability"]["crash_reports"],
+            [{"path": crash.strip(), "process": None, "exception": None, "termination": None, "code_signing_flags": None}],
+        )
+        self.assertFalse(report["stability"]["before_main"])
+        self.assertFalse(report["stability"]["killed_by_signature"])
         for stage in ("bundle", "boot", "angle", "terminal"):
             self.assertTrue(report[stage]["passed"], stage)
         self.assertTrue(evaluate(crash="\n  \n")["stability"]["passed"])
+        # Without the optional evidence the signature section of the report is empty.
+        self.assertEqual(report["signature"], {"host_log": [], "probe": []})
+        text = gate.format_report(report)
+        self.assertIn("  host signature log:\n      (none)\n  signature probe:\n      (none)\n", text)
+
+    def test_crash_reports_are_read_from_the_copied_ips_blocks(self) -> None:
+        # simulator_runtime.sh copies each .ips behind a "===== <path> =====" line; the
+        # verdict takes the fields of the report from the block, not its lines.
+        reports = evaluate(crash=CRASH_REPORT)["stability"]["crash_reports"]
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(
+            reports[0],
+            {
+                "path": CRASH_PATH,
+                "process": "hl2_launcher",
+                "exception": {"codes": "0x0000000000000000, 0x0000000000000000", "rawCodes": [0, 0], "type": "EXC_CRASH", "signal": "SIGKILL (Code Signature Invalid)"},
+                "termination": {"flags": 66, "code": 1, "namespace": "CODESIGNING", "indicator": "Taskgated Invalid Signature"},
+                "code_signing_flags": 16777216,
+            },
+        )
+        # 16777216 is 0x1000000, CS_KILLED alone: the kernel never accepted the signature.
+        self.assertEqual(gate.describe_crash(reports[0]).split("; "), [
+            CRASH_PATH,
+            "EXC_CRASH SIGKILL (Code Signature Invalid)",
+            "termination CODESIGNING code 1 Taskgated Invalid Signature",
+            "codeSigningFlags 0x1000000 (CS_KILLED)",
+        ])
+        self.assertTrue(gate.killed_by_signature(reports[0]))
+        # An ordinary crash after main(): the flags of a process that ran, no CODESIGNING termination.
+        ordinary = {
+            "path": "hl2_launcher.ips",
+            "process": "hl2_launcher",
+            "exception": {"codes": "0x0, 0x0", "rawCodes": [0, 0], "type": "EXC_BAD_ACCESS", "signal": "SIGABRT"},
+            "termination": {"flags": 0, "code": 6, "namespace": "SIGNAL", "indicator": "Abort Trap: 6"},
+            "code_signing_flags": 0x20002,
+        }
+        self.assertFalse(gate.killed_by_signature(ordinary))
+        self.assertEqual(gate.describe_crash(ordinary).split("; ")[-1], "codeSigningFlags 0x20002 (CS_ADHOC, CS_LINKER_SIGNED)")
+        self.assertEqual(gate.describe_crash({"path": "x.ips"}), "x.ips")
+
+    def test_code_signing_flags_are_named_after_cs_blobs_h(self) -> None:
+        # xnu-11215.81.4 osfmk/kern/cs_blobs.h: one name per bit, every bit once.
+        bits = [bit for bit, _ in gate.CS_FLAGS]
+        self.assertEqual(bits, sorted(bits))
+        self.assertEqual(len(set(bits)), len(bits))
+        self.assertEqual(gate.CS_FLAGS[0], (0x00000001, "CS_VALID"))
+        self.assertEqual(gate.CS_FLAGS[-1], (0x80000000, "CS_DATAVAULT_CONTROLLER"))
+        self.assertEqual(dict(gate.CS_FLAGS)[0x01000000], "CS_KILLED")
+        self.assertEqual(dict(gate.CS_FLAGS)[0x00020000], "CS_LINKER_SIGNED")
+        self.assertEqual(dict(gate.CS_FLAGS)[0x20000000], "CS_SIGNED")
+
+        def names(value: int) -> str:
+            return gate.describe_crash({"path": "x", "code_signing_flags": value}).split("(", 1)[1].rstrip(")")
+
+        self.assertEqual(names(16777216), "CS_KILLED")
+        # The Phase 3 application as ld signs it, the Simulator bundle as codesign signs it.
+        self.assertEqual(names(0x20002), "CS_ADHOC, CS_LINKER_SIGNED")
+        self.assertEqual(names(0x2), "CS_ADHOC")
+        self.assertEqual(names(0x21020002), "CS_ADHOC, CS_LINKER_SIGNED, CS_KILLED, CS_SIGNED")
+        # No bit of the header set is reported as such rather than guessed.
+        self.assertEqual(names(1 << 45), "no flag of cs_blobs.h")
+        # A value that is not an integer is left out.
+        self.assertEqual(gate.describe_crash({"path": "x", "code_signing_flags": "16777216"}), "x")
+
+    def test_several_crash_reports_keep_their_own_fields(self) -> None:
+        other = CRASH_REPORT.replace(CRASH_PATH, "/Users/runner/Library/Logs/DiagnosticReports/SourceEngine-2026-12-18-153001.ips")
+        other = other.replace('"procName" : "hl2_launcher"', '"procName" : "SourceEngine"')
+        other = other.replace(
+            '"exception" : {"codes":"0x0000000000000000, 0x0000000000000000","rawCodes":[0,0],"type":"EXC_CRASH","signal":"SIGKILL (Code Signature Invalid)"}',
+            '"exception" : {"codes":"0x0000000000000001, 0x0000000000000000","rawCodes":[1,0],"type":"EXC_BAD_ACCESS","signal":"SIGSEGV"}',
+        )
+        self.assertNotEqual(other, CRASH_REPORT)
+        reports = evaluate(crash=CRASH_REPORT + other)["stability"]["crash_reports"]
+        self.assertEqual([report["process"] for report in reports], ["hl2_launcher", "SourceEngine"])
+        self.assertEqual([report["exception"]["type"] for report in reports], ["EXC_CRASH", "EXC_BAD_ACCESS"])
+        self.assertEqual([report["code_signing_flags"] for report in reports], [16777216, 16777216])
+        # The second block ends the first: the process of the first report is not read again.
+        self.assertEqual(reports[0]["termination"]["indicator"], "Taskgated Invalid Signature")
+        self.assertEqual(gate.describe_crash(reports[1]).split("; ")[1], "EXC_BAD_ACCESS SIGSEGV")
+        # A block cut off before its fields (head -n 150 of a long report) keeps its path.
+        cut = "===== /Reports/hl2_launcher-2026-12-18-160000.ips =====\n" + CRASH_REPORT.splitlines()[1] + "\n"
+        self.assertEqual(gate.parse_crash_reports(cut), [{"path": "/Reports/hl2_launcher-2026-12-18-160000.ips", "process": None, "exception": None, "termination": None, "code_signing_flags": None}])
+        self.assertEqual(gate.parse_crash_reports(""), [])
+        # A field that is there but cannot be parsed is reported as absent, not guessed.
+        broken = CRASH_REPORT.replace('"codeSigningFlags" : 16777216', '"codeSigningFlags" : unknown')
+        self.assertIsNone(gate.parse_crash_reports(broken)[0]["code_signing_flags"])
+        broken = CRASH_REPORT.replace('"termination" : {"flags":66', '"termination" : {"flags":66,')
+        self.assertIsNone(gate.parse_crash_reports(broken)[0]["termination"])
+
+    def test_host_log_passages_keep_the_reason_line(self) -> None:
+        # The kernel prints its reason on the line after "failed fatally:"; amfid prints its
+        # verdict in one line. Both are kept, unrelated kernel lines are not.
+        passages = gate.matching_passages(HOST_LOG, gate.HOST_SIGNATURE_PATTERN)
+        self.assertEqual(len(passages), 3)
+        self.assertIn("AppleMobileFileIntegrityError Code=-424", passages[0])
+        self.assertNotIn("\n", passages[0])
+        self.assertTrue(passages[1].startswith("2026-12-18 15:26:49.801 Df kernel[0:1a2b3c4] mac_vnode_check_signature: "))
+        self.assertTrue(passages[1].endswith("code signature validation failed fatally: When validating /Users/runner/Library/Developer/CoreSimulator/Devices/FC67E6B0/data/Containers/Bundle/Application/0443B341/SourceEngine.app/hl2_launcher:\n      Code has restricted entitlements, but the validation of its code signature failed."))
+        self.assertNotIn("load code signature error", passages[1])
+        self.assertIn('proc 46163: load code signature error 4 for file "hl2_launcher"', passages[2])
+        for line in passages:
+            self.assertNotIn("PMRD", line)
+        self.assertEqual(gate.matching_passages("", gate.HOST_SIGNATURE_PATTERN), [])
+        self.assertEqual(gate.matching_passages("nothing here\n", gate.HOST_SIGNATURE_PATTERN), [])
+        # The same message logged twice is listed once (the second line has its own
+        # timestamp, so it is a message of its own and not a continuation) ...
+        twice = "2026-12-18 15:26:49.801 Df kernel[0:1a2b3c4] x failed fatally: a\n" * 2
+        self.assertEqual(gate.matching_passages(twice, gate.HOST_SIGNATURE_PATTERN), ["2026-12-18 15:26:49.801 Df kernel[0:1a2b3c4] x failed fatally: a"])
+        self.assertEqual(len(gate.matching_passages("load code signature error " + "y" * 2000, gate.HOST_SIGNATURE_PATTERN)[0]), 700)
+        self.assertEqual(len(gate.matching_passages("\n".join("through MACF policy: %d" % index for index in range(30)), gate.HOST_SIGNATURE_PATTERN)), 20)
+
+    def test_probe_lines_name_which_signature_forms_started(self) -> None:
+        records = gate.parse_probe(PROBE)
+        self.assertEqual([record["variant"] for record in records], ["linker", "adhoc", "adhoc-entitlements"])
+        self.assertEqual(
+            records[2],
+            {
+                "variant": "adhoc-entitlements",
+                "signature": "flags=0x2(adhoc)",
+                "exit": "1",
+                "stopped_after_120s": "no",
+                "main_ran": "no",
+                "crash": '"termination" : {"flags":66,"code":1,"namespace":"CODESIGNING","indicator":"Taskgated Invalid Signature"}',
+            },
+        )
+        self.assertEqual(gate.parse_probe(""), [])
+        # Lines that are not a probe record are ignored; an empty value stays empty.
+        self.assertEqual(gate.parse_probe("head -n 40 of the host log\nprobe_variant=adhoc probe_signature= probe_error=codesign\n"), [{"variant": "adhoc", "signature": "", "error": "codesign"}])
+        self.assertEqual(gate.probe_termination("none"), "no crash report")
+        self.assertEqual(gate.probe_termination(""), "no crash report")
+        self.assertEqual(gate.probe_termination(records[2]["crash"]), "Taskgated Invalid Signature (CODESIGNING code 1)")
+        self.assertEqual(gate.probe_termination('"termination" : {"flags":0}'), "{'flags': 0}")
+        self.assertEqual(gate.probe_termination('"termination" : {"flags":66'), "crash report without a parsable termination")
+        self.assertEqual(
+            gate.describe_probe(records),
+            [
+                "linker: main() ran, simctl exit 0, no crash report, signature flags=0x20002(adhoc,linker-signed)",
+                "adhoc: main() ran, simctl exit 0, no crash report, signature flags=0x2(adhoc)",
+                "adhoc-entitlements: main() did not run, simctl exit 1, Taskgated Invalid Signature (CODESIGNING code 1), signature flags=0x2(adhoc)",
+                "probe comparison: adhoc started on this host and adhoc-entitlements did not (Taskgated Invalid Signature (CODESIGNING code 1))",
+                "probe comparison: linker started on this host and adhoc-entitlements did not (Taskgated Invalid Signature (CODESIGNING code 1))",
+            ],
+        )
+        # A record that lost its signature and exit still says whether main() ran ...
+        failed = PROBE.replace("probe_signature=flags=0x2(adhoc) probe_exit=1 probe_stopped_after_120s=no probe_main_ran=no ", "", 1)
+        self.assertNotEqual(failed, PROBE)
+        self.assertEqual(gate.parse_probe(failed)[2]["crash"], records[2]["crash"])
+        lines = gate.describe_probe(gate.parse_probe(failed))
+        self.assertEqual(len(lines), 5)
+        self.assertEqual(lines[2], "adhoc-entitlements: main() did not run, simctl exit ?, Taskgated Invalid Signature (CODESIGNING code 1), signature unknown")
+        self.assertIn("probe comparison: adhoc started on this host and adhoc-entitlements did not", lines[3])
+        # ... and a form that could not be built, signed or installed says so and is compared
+        # with nothing: with adhoc not started, only linker is compared with the killed form.
+        broken = gate.parse_probe(PROBE.replace("probe_variant=adhoc probe_signature=flags=0x2(adhoc) probe_exit=0 probe_stopped_after_120s=no probe_main_ran=yes probe_crash=none", "probe_variant=adhoc probe_signature= probe_error=install", 1))
+        self.assertNotEqual([record for record in broken if record["variant"] == "adhoc"], gate.parse_probe(PROBE)[1:2])
+        lines = gate.describe_probe(broken)
+        self.assertEqual(len(lines), 4)
+        self.assertEqual(lines[1], "adhoc: could not be started (install)")
+        self.assertEqual(lines[3], "probe comparison: linker started on this host and adhoc-entitlements did not (Taskgated Invalid Signature (CODESIGNING code 1))")
+        self.assertEqual(gate.describe_probe(gate.parse_probe("probe_variant=linker probe_error=compile\n")), ["linker: could not be started (compile)"])
+        self.assertEqual(gate.describe_probe([]), [])
+
+    def test_process_killed_at_exec_is_a_failed_boot_and_a_crash(self) -> None:
+        report = killed_at_exec()
+        self.assertFalse(report["passed"])
+        self.assertEqual([stage for stage in gate.STAGES if not report[stage]["passed"]], ["boot", "angle", "terminal", "stability"])
+        # Nothing of a start exists: every boot marker is missing, the process never reached main().
+        self.assertEqual(failing_markers(report["boot"]), [marker for marker, _ in gate.BOOT_MARKERS])
+        self.assertEqual(report["inputs"]["boot_run_lines"], 0)
+        stability = report["stability"]
+        self.assertTrue(stability["before_main"])
+        self.assertTrue(stability["killed_by_signature"])
+        self.assertEqual(len(stability["crash_reports"]), 1)
+        self.assertEqual(stability["loader_errors"], [])
+        self.assertEqual(report["inputs"]["host_system_log_lines"], len(HOST_LOG.splitlines()))
+        self.assertEqual(len(report["signature"]["host_log"]), 3)
+        self.assertEqual(len(report["signature"]["probe"]), 3)
+        # The verdict names the kill, the kernel's reason and the probe comparison.
+        report["boot"]["log"] = "missing"
+        text = gate.format_report(report)
+        boot_section = text.split("\n  angle", 1)[0]
+        self.assertIn("Simulator runtime gate: FAILED", text)
+        self.assertIn(f"  {'boot':<11} FAIL  0/{len(gate.BOOT_MARKERS)} markers in order\n      boot_diag.log was not collected: no marker of this start exists\n", text)
+        # Not one marker exists, so none is listed on its own: the report says where the
+        # process stopped, for the boot log and for the console.
+        self.assertNotIn("MISSING/BAD", text)
+        self.assertTrue(boot_section.endswith("boot_diag.log was not collected: no marker of this start exists"), boot_section)
+        angle_section = text.split("\n  angle", 1)[1].split("\n  terminal", 1)[0]
+        self.assertTrue(angle_section.endswith("      unattended start: NOT FOUND\n      the console holds no marker of the engine: the process never reached CSDLMgr::Init()"), angle_section)
+        self.assertIn(f"  {'stability':<11} FAIL  crash reports: 1\n", text)
+        self.assertIn("      " + CRASH_PATH + "; EXC_CRASH SIGKILL (Code Signature Invalid); termination CODESIGNING code 1 Taskgated Invalid Signature; codeSigningFlags 0x1000000 (CS_KILLED)\n", text)
+        self.assertIn("      killed by the kernel at exec: the signature of the main executable was rejected\n", text)
+        self.assertIn('      the process never reached main(): boot_diag.log holds no "--- main() entered"\n', text)
+        self.assertIn("      Code has restricted entitlements, but the validation of its code signature failed.\n", text)
+        self.assertIn("      probe comparison: adhoc started on this host and adhoc-entitlements did not (Taskgated Invalid Signature (CODESIGNING code 1))\n", text)
+        # A boot_diag.log that was collected but holds no marker says the same thing its own way.
+        del report["boot"]["log"]
+        boot_section = gate.format_report(report).split("\n  angle", 1)[0]
+        self.assertNotIn("MISSING/BAD", boot_section)
+        self.assertNotIn("was not collected", boot_section)
+        self.assertTrue(boot_section.endswith("boot_diag.log holds no marker of the engine: the process never reached main()"), boot_section)
+        report["boot"]["log"] = "read"
+        self.assertTrue(gate.format_report(report).split("\n  angle", 1)[0].endswith("boot_diag.log holds no marker of the engine: the process never reached main()"))
+        # A crash behind main() is not read as a kill at exec, with or without a CODESIGNING
+        # termination: main() wrote its entry.
+        self.assertFalse(evaluate(crash=CRASH_REPORT)["stability"]["before_main"])
+        self.assertTrue(evaluate(crash=CRASH_REPORT)["stability"]["killed_by_signature"])
+        self.assertTrue(evaluate()["stability"]["passed"])
+        self.assertFalse(evaluate(boot="", crash=CRASH_REPORT, host_log="", probe="")["passed"])
 
     def test_loader_errors_are_reported(self) -> None:
         self.assertEqual(evaluate()["stability"]["loader_errors"], [])
@@ -526,12 +812,38 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 report = json.loads(output.read_text(encoding="utf-8"))
                 self.assertTrue(report["passed"])
                 self.assertEqual(report["inputs"]["engine_log"], "not provided")
+                self.assertEqual(report["inputs"]["host_system_log"], "not provided")
+                self.assertEqual(report["inputs"]["signature_probe"], "not provided")
                 self.assertEqual(report["inputs"]["console"], "read")
+                self.assertEqual(report["boot"]["log"], "read")
+                self.assertEqual(report["signature"], {"host_log": [], "probe": []})
                 # An optional input that was not written is reported, not fatal.
                 gate.sys.argv = ["check_simulator_runtime.py", *common, "--engine-log", str(root / "engine.log")]
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(gate.main(), 0)
-                self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["inputs"]["engine_log"], "missing")
+                report = json.loads(output.read_text(encoding="utf-8"))
+                self.assertEqual(report["inputs"]["engine_log"], "missing")
+                self.assertEqual(report["passed"], True)
+                # The host log and the probe reach the report when they were collected.
+                (root / "host-system-log.txt").write_text(HOST_LOG, encoding="utf-8")
+                (root / "signature-probe.txt").write_text(PROBE, encoding="utf-8")
+                optional = ["--host-system-log", str(root / "host-system-log.txt"), "--signature-probe", str(root / "signature-probe.txt")]
+                gate.sys.argv = ["check_simulator_runtime.py", *common, *optional]
+                printed = io.StringIO()
+                with contextlib.redirect_stdout(printed):
+                    self.assertEqual(gate.main(), 0)
+                report = json.loads(output.read_text(encoding="utf-8"))
+                self.assertEqual(report["inputs"]["host_system_log"], "read")
+                self.assertEqual(report["inputs"]["signature_probe"], "read")
+                self.assertEqual(len(report["signature"]["host_log"]), 3)
+                self.assertEqual([record["variant"] for record in report["signature"]["probe"]], ["linker", "adhoc", "adhoc-entitlements"])
+                # The probe evidence never gates: a passing run passes with a killed probe form.
+                self.assertTrue(report["passed"])
+                self.assertIn("probe comparison: adhoc started on this host and adhoc-entitlements did not", printed.getvalue())
+                gate.sys.argv = ["check_simulator_runtime.py", *common]
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(gate.main(), 0)
+                self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["inputs"]["signature_probe"], "not provided")
                 (root / "crash-reports.txt").write_text("hl2_launcher.ips\n", encoding="utf-8")
                 errors = io.StringIO()
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
@@ -544,6 +856,65 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
                     self.assertEqual(gate.main(), 2)
                 self.assertEqual(errors.getvalue().splitlines(), [f"ERROR: required input is missing: {root / 'console.log'}"])
+            finally:
+                gate.sys.argv = original_argv
+
+    def test_main_judges_a_start_the_kernel_ended_at_exec(self) -> None:
+        # Run 50319061312 left no boot_diag.log, nothing in the device log and one crash
+        # report. That is a failed run (exit 1) and not evidence that was never collected
+        # (exit 2): the gate step of the workflow then prints the verdict.
+        self.assertEqual(gate.REQUIRED_INPUTS, ("build_version", "console", "system_log", "crash_reports"))
+        self.assertEqual(gate.OPTIONAL_INPUTS, ("boot_diag", "engine_log", "host_system_log", "signature_probe"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, text in {
+                "build-version.txt": BUILD_VERSION,
+                "console.txt": DENIED_CONSOLE,
+                "system-log.txt": "getpwuid_r did not find a match for uid 501\n",
+                "crash-reports.txt": CRASH_REPORT,
+                "host-system-log.txt": HOST_LOG,
+                "signature-probe.txt": PROBE,
+            }.items():
+                (root / name).write_text(text, encoding="utf-8")
+            output = root / "gate" / "report.json"
+            original_argv = gate.sys.argv
+            try:
+                gate.sys.argv = [
+                    "check_simulator_runtime.py",
+                    "--build-version", str(root / "build-version.txt"),
+                    "--boot-diag", str(root / "boot_diag.log"),
+                    "--console", str(root / "console.txt"),
+                    "--system-log", str(root / "system-log.txt"),
+                    "--crash-reports", str(root / "crash-reports.txt"),
+                    "--host-system-log", str(root / "host-system-log.txt"),
+                    "--signature-probe", str(root / "signature-probe.txt"),
+                    "--output", str(output),
+                ]
+                printed, errors = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(errors):
+                    self.assertEqual(gate.main(), 1)
+                self.assertEqual(errors.getvalue(), "")
+                report = json.loads(output.read_text(encoding="utf-8"))
+                self.assertFalse(report["passed"])
+                self.assertEqual(report["inputs"]["boot_diag"], "missing")
+                self.assertEqual(report["inputs"]["engine_log"], "not provided")
+                self.assertEqual(report["boot"]["log"], "missing")
+                self.assertEqual([stage for stage in gate.STAGES if not report[stage]["passed"]], ["boot", "angle", "terminal", "stability"])
+                self.assertTrue(report["stability"]["killed_by_signature"])
+                self.assertTrue(report["stability"]["before_main"])
+                self.assertEqual(report["stability"]["crash_reports"][0]["code_signing_flags"], 16777216)
+                self.assertEqual(len(report["signature"]["host_log"]), 3)
+                self.assertEqual([record["main_ran"] for record in report["signature"]["probe"]], ["yes", "yes", "no"])
+                text = printed.getvalue()
+                self.assertIn("Simulator runtime gate: FAILED", text)
+                self.assertIn("killed by the kernel at exec: the signature of the main executable was rejected", text)
+                self.assertIn("Taskgated Invalid Signature", text)
+                self.assertIn("boot_diag.log was not collected: no marker of this start exists", text)
+                # A boot_diag.log is the only former required input that may be absent.
+                (root / "crash-reports.txt").unlink()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
+                    self.assertEqual(gate.main(), 2)
+                self.assertEqual(errors.getvalue().splitlines(), [f"ERROR: required input is missing: {root / 'crash-reports.txt'}"])
             finally:
                 gate.sys.argv = original_argv
 

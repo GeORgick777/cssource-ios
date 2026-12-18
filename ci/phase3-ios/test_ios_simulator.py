@@ -47,6 +47,10 @@ DEVICE_PLATFORM = patch_ios_simulator.DEVICE_PLATFORM
 SIMULATOR_PLATFORM = patch_ios_simulator.SIMULATOR_PLATFORM
 WAF_DEVICE_FLAGS = patch_ios_simulator.WAF_DEVICE_FLAGS
 WAF_SIMULATOR_FLAGS = patch_ios_simulator.WAF_SIMULATOR_FLAGS
+ENTITLED_LAUNCHER = patch_ios_simulator.ENTITLED_LAUNCHER
+PLAIN_LAUNCHER = patch_ios_simulator.PLAIN_LAUNCHER
+ENTITLED_BUNDLE = patch_ios_simulator.ENTITLED_BUNDLE
+PLAIN_BUNDLE = patch_ios_simulator.PLAIN_BUNDLE
 # Case-sensitive spellings: Info.plist keeps the key ``LSRequiresIPhoneOS``.
 DEVICE_MARKERS = (b"iphoneos", b"iPhoneOS", DEVICE_TARGET)
 
@@ -195,7 +199,7 @@ class SimulatorRetargetTest(unittest.TestCase):
         self.assertNotIn(DEVICE_PLATFORM, build)
         self.assertIn(b"set -euo pipefail\n", build)
 
-    def test_package_script_changes_only_the_sdk_query_and_the_waf_flags(self) -> None:
+    def test_package_script_changes_only_the_sdk_query_the_waf_flags_and_the_signature(self) -> None:
         pristine, package = self.pristine[PACKAGE], self.patched[PACKAGE]
         self.assertIn(b'SDK_ROOT="$(xcrun --sdk iphonesimulator --show-sdk-path)"\n', package)
         self.assertIn(
@@ -206,7 +210,7 @@ class SimulatorRetargetTest(unittest.TestCase):
             b'\t--prefix="$APP_DIR"\n',
             package,
         )
-        # Reverting the two replacements gives the original byte for byte.
+        # Reverting the replacements gives the original byte for byte.
         for original, replacement, count in RETARGETS[PACKAGE]:
             self.assertEqual(package.count(replacement), count)
             package = package.replace(replacement, original)
@@ -223,6 +227,35 @@ class SimulatorRetargetTest(unittest.TestCase):
         ):
             self.assertEqual(self.patched[PACKAGE].count(fragment), pristine.count(fragment), fragment)
             self.assertEqual(pristine.count(fragment), 1, fragment)
+
+    def test_simulator_bundle_is_signed_without_entitlements(self) -> None:
+        pristine, package = self.pristine[PACKAGE], self.patched[PACKAGE]
+        # Run 50319061312: the host kernel killed this form of the signature at exec
+        # (SIGKILL, Code Signature Invalid) before dyld ran.
+        self.assertEqual(pristine.count(b'--entitlements "$ENTITLEMENTS"'), 2)
+        self.assertIn(ENTITLED_LAUNCHER, pristine)
+        self.assertIn(ENTITLED_BUNDLE, pristine)
+        # The Simulator bundle takes the same two passes without the entitlements ...
+        self.assertNotIn(b"--entitlements", package)
+        self.assertIn(PLAIN_LAUNCHER, package)
+        self.assertIn(PLAIN_BUNDLE, package)
+        self.assertNotIn(ENTITLED_LAUNCHER, package)
+        self.assertNotIn(ENTITLED_BUNDLE, package)
+        self.assertLess(package.index(PLAIN_LAUNCHER), package.index(PLAIN_BUNDLE))
+        self.assertLess(package.index(PLAIN_BUNDLE), package.index(b'codesign --verify --deep --strict "$APP_DIR"\n'))
+        # ... and the entitlements are the device ones: get-task-allow and nothing else.
+        entitlements = pinned("show", "HEAD:launcher_main/ios/entitlements-adhoc.plist")
+        self.assertEqual(plistlib.loads(entitlements), {"get-task-allow": True})
+        # The dylibs and the frameworks are signed exactly as before, in the same place.
+        signing = b'codesign --force --sign - --timestamp=none "$dylib"\n'
+        self.assertEqual(package.count(signing), pristine.count(signing))
+        self.assertEqual(package.count(signing), 1)
+        for framework in (b"SDL2.framework/SDL2", b"libEGL.framework/libEGL", b"libGLESv2.framework/libGLESv2"):
+            line = b'codesign --force --sign - --timestamp=none "$APP_DIR/Frameworks/' + framework + b'"\n'
+            self.assertEqual(package.count(line), pristine.count(line))
+            self.assertEqual(package.count(line), 1)
+        # The variable of the removed option stays; the script does not fail on it under set -u.
+        self.assertIn(b'ENTITLEMENTS="$ROOT_DIR/launcher_main/ios/entitlements-adhoc.plist"\n', package)
 
     def test_info_plist_stays_valid_and_changes_only_the_platform(self) -> None:
         self.assertIn(b"we will crash when joining an online server\") -- voice chat needs it. -->\n", self.pristine[INFO_PLIST])
@@ -449,7 +482,9 @@ class SimulatorRetargetTest(unittest.TestCase):
                 self.assertNotIn(b"\r", pristine)
                 self.assertNotIn(b"\r", patched)
                 delta = sum((len(replacement) - len(original)) * count for original, replacement, count in replacements)
-                self.assertGreater(delta, 0)
+                # Longer for the SDK, the target and the waf flag; shorter for package-ipa.sh,
+                # which loses the two "--entitlements" options.
+                self.assertNotEqual(delta, 0)
                 self.assertEqual(len(patched), len(pristine) + delta)
                 self.assertEqual(pristine.count(b"\n"), patched.count(b"\n"))
                 self.assertTrue(pristine.endswith(b"\n"))
