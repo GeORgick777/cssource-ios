@@ -4,7 +4,8 @@
 The tests export ``launcher_main/ios/Launchdiag.m``, ``appframework/sdlmgr.cpp``,
 ``launcher_main/main.cpp``, ``launcher/launcher.cpp``, ``togles/linuxwin/glentrypoints.cpp``
 and ``public/filesystem_init.cpp`` from the pinned upstream commit, apply
-``patch_ios_unattended.py`` (and, for the marker check, ``patch_ios_angle_bundle_load.py``)
+``patch_ios_unattended.py`` (and, for the marker check, ``patch_ios_angle_bundle_load.py``
+and ``patch_ios_skip_reexec.py``)
 to temporary copies and check that everything outside the inserted block is byte-identical.
 Objective-C semantics are not executed here: the ``simulator-runtime`` job of the renderer
 workflow compiles and runs the transformed file. The last tests tie the marker lists of
@@ -23,6 +24,7 @@ from pathlib import Path
 
 import check_simulator_runtime
 import patch_ios_angle_bundle_load
+import patch_ios_skip_reexec
 import patch_ios_unattended
 from audit_renderer_backend import PINNED_THIRDPARTY
 
@@ -304,6 +306,16 @@ class GateMarkerSourceTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         require_upstream()
         cls.main = pinned("show", "HEAD:launcher_main/main.cpp")
+        # The Simulator job compiles main.cpp behind patch_ios_skip_reexec.py, so the marker
+        # check reads the transformed file, exactly as the build does; the failure lines of the
+        # gate are read from the pinned file, which is the only one that prints the re-exec call.
+        directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(directory.cleanup)
+        target = Path(directory.name) / "launcher_main/main.cpp"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(cls.main)
+        assert patch_ios_skip_reexec.patch_main(Path(directory.name))
+        cls.patched_main = target.read_bytes()
         cls.launcher = pinned("show", "HEAD:launcher/launcher.cpp")
         cls.glentrypoints = pinned("show", "HEAD:" + GLENTRYPOINTS)
         # Both patches are part of what the Simulator job compiles, so the marker check reads the
@@ -320,7 +332,8 @@ class GateMarkerSourceTest(unittest.TestCase):
         cls.block = AUTOSTART_BLOCK
 
     def test_every_gate_marker_is_printed_by_the_pinned_engine_or_the_patches(self) -> None:
-        boot = self.main + self.launcher
+        # The boot markers are read from main.cpp as the Simulator job compiles it.
+        boot = self.patched_main + self.launcher
         angle = self.patched_sdlmgr + self.launcher + self.block
         for markers, source, group in (
             (check_simulator_runtime.BOOT_MARKERS, boot, "boot"),
@@ -346,8 +359,21 @@ class GateMarkerSourceTest(unittest.TestCase):
         symbol = BOOT_SOURCE_FORMS['dlsym("LauncherMain") returned '].replace(b"%p", b"0x0").replace(b"\\", b"")
         self.assertEqual(symbol, b'dlsym("LauncherMain") returned 0x0')
         self.assertTrue(symbol.startswith('dlsym("LauncherMain") returned '.encode()))
+        # The marker behind the entry belongs to the no-re-exec transformation alone.
+        self.assertIn(check_simulator_runtime.SKIP_REEXEC.encode(), self.patched_main)
+        self.assertNotIn(check_simulator_runtime.SKIP_REEXEC.encode(), self.main + self.launcher)
+        # A failure line is printed by a build that stopped early. Three of them come from the
+        # stub (launcher_main/main.cpp) and one from liblauncher, as every build compiles them;
+        # the re-exec call only from the pinned stub: a build without the transformation.
         for failure in check_simulator_runtime.BOOT_FAILURES:
-            self.assertIn(failure.encode(), boot)
+            with self.subTest(failure=failure):
+                self.assertIn(failure.encode(), self.main + self.launcher)
+                if failure == check_simulator_runtime.BOOT_FAILURES[0]:
+                    self.assertIn(failure.encode(), self.main)
+                    self.assertNotIn(failure.encode(), self.patched_main)
+                    self.assertNotIn(failure.encode(), boot)
+                else:
+                    self.assertIn(failure.encode(), boot)
         self.assertIn(check_simulator_runtime.UNATTENDED_MARKER.encode(), self.block)
         self.assertNotIn(check_simulator_runtime.UNATTENDED_MARKER.encode(), boot + self.sdlmgr)
         # The dlopen() reports belong to the patch: the pinned file does not print them.

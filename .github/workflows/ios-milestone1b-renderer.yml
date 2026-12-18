@@ -107,6 +107,10 @@ jobs:
           # After the audits: audit_renderer_backend.py reads the device form of
           # appframework/sdlmgr.cpp, build-deps.sh and package-ipa.sh.
           python3 ci/phase3-ios/patch_ios_angle_bundle_load.py "$upstream"
+          # The launcher stub stays in its own process on iOS: no execve() to re-exec
+          # it, which FrontBoard of the Simulator never hands back to SDL_main
+          # (run 50354278638) and the device sandbox is only expected to refuse.
+          python3 ci/phase3-ios/patch_ios_skip_reexec.py "$upstream"
 
       - name: Verify ANGLE release assets for device and Simulator
         shell: bash
@@ -290,11 +294,12 @@ jobs:
           python3 ci/phase3-ios/audit_togles_surface.py "$upstream" \
             --output "$sim/togles-call-surface.json" \
             | tee "$sim/logs/togles-call-surface.txt"
-          # ... then the transformations the Simulator run adds. The audits read the
-          # device form of the files, so they run before all three. The retarget only
-          # touches the toolchain file, build-deps.sh, package-ipa.sh and Info.plist,
-          # none of which the other two transformations edit.
+          # ... then the transformations only the Simulator run adds. The audits read
+          # the device form of the files, so they run before every transformation.
+          # The retarget only touches the toolchain file, build-deps.sh,
+          # package-ipa.sh and Info.plist, none of which the other transformations edit.
           python3 ci/phase3-ios/patch_ios_angle_bundle_load.py "$upstream"
+          python3 ci/phase3-ios/patch_ios_skip_reexec.py "$upstream"
           python3 ci/phase3-ios/patch_ios_unattended.py "$upstream"
           python3 ci/phase3-ios/patch_ios_simulator.py "$upstream"
 

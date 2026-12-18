@@ -31,11 +31,15 @@ Load command 12
    version 1115.7.3
 """
 
+MAIN_ENTRY_LINE = "--- main() entered, pid=501 ---"
+# The boot_diag.log of run 50354278638, two lines: the pinned stub replaced its process
+# behind the call, and the second image never reached main() again (patch_ios_skip_reexec.py).
+REEXEC_CALL_LINE = "About to call execve() to re-exec with updated env (iOS sandbox may block this)"
+REEXEC_BOOT_LOG = f"--- main() entered, pid=47148 ---\n{REEXEC_CALL_LINE}\n"
+# One line per boot marker, in the order the transformed stub and liblauncher print them.
 BOOT_LINES = (
-    "--- main() entered, pid=501 ---",
-    "About to call execve() to re-exec with updated env (iOS sandbox may block this)",
-    # main() runs a second time when the execve() succeeds.
-    "--- main() entered, pid=501 ---",
+    MAIN_ENTRY_LINE,
+    "re-exec skipped on iOS",
     "Calling IOS_LaunchDialog()",
     "IOS_LaunchDialog() returned",
     'dlopen("/data/Containers/Bundle/Application/1/SourceEngine.app/liblauncher.dylib")',
@@ -55,6 +59,9 @@ BOOT_LINES = (
     "CSourceAppSystemGroup::PreInit() entered",
     "DebugLogger initialized (or disabled) -- engine.log should exist by now if -nolog wasn't passed",
 )
+# BOOT_MARKERS entry and BOOT_LINES index of the line that reports the dlopen() handle.
+NULL_HANDLE = gate.BOOT_MARKERS.index(("dlopen() returned ", "pointer"))
+assert BOOT_LINES[NULL_HANDLE] == "dlopen() returned 0x104808400, dlerror=(none)"
 
 UNATTENDED_LINE = 0
 VIDEO_TARGET_LINES = (2, 3)  # fprintf(stderr) and Msg() both write it
@@ -168,6 +175,15 @@ def boot_text() -> str:
     return "\n".join(BOOT_LINES) + "\n"
 
 
+def reexec_text() -> str:
+    """The log of a build without patch_ios_skip_reexec.py had the call been handed back to main().
+
+    Two entries of one start: the first is followed by the call only, the second by every
+    marker such a build prints -- all of the gate's markers but the one that replaced the call.
+    """
+    return "\n".join((BOOT_LINES[0], REEXEC_CALL_LINE, BOOT_LINES[0], *BOOT_LINES[2:])) + "\n"
+
+
 def console_text() -> str:
     return "\n".join(CONSOLE_LINES) + "\n"
 
@@ -220,6 +236,14 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         console_markers = [entry["marker"] for entry in evaluate()["angle"]["markers"]]
         self.assertEqual(console_markers, [marker for marker, _ in gate.CONSOLE_MARKERS])
         self.assertNotIn("SDL version: ", console_markers)
+        # One line per boot marker; the line of a marker carries the value the marker names.
+        self.assertEqual(len(BOOT_LINES), len(gate.BOOT_MARKERS))
+        for (marker, _), line in zip(gate.BOOT_MARKERS, BOOT_LINES):
+            self.assertTrue(line.startswith(marker), (marker, line))
+        self.assertEqual(sum(line.startswith(gate.MAIN_ENTRY) for line in BOOT_LINES), 1)
+        self.assertEqual(BOOT_LINES.count(gate.SKIP_REEXEC), 1)
+        self.assertNotIn(REEXEC_CALL_LINE, BOOT_LINES)
+        self.assertEqual(sum(line.startswith(gate.MAIN_ENTRY) for line in reexec_text().splitlines()), 2)
 
     def test_complete_run_passes_every_stage(self) -> None:
         report = evaluate()
@@ -248,15 +272,47 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.check_value("unknown", "1")
 
-    def test_second_main_entry_after_execve_is_tolerated(self) -> None:
-        # main() execve()s itself once; when that succeeds the process starts over, and the
-        # gate has to accept the markers behind the second entry as well as a single entry.
-        self.assertEqual(boot_text().count("--- main() entered"), 2)
-        self.assertTrue(evaluate()["boot"]["passed"])
-        single = [line for line in BOOT_LINES if "execve" not in line]
-        del single[0]
-        self.assertEqual(len(single), len(BOOT_LINES) - 2)
-        self.assertTrue(evaluate(boot="\n".join(single) + "\n")["boot"]["passed"])
+    def test_a_stub_that_still_re_execs_fails_the_boot_stage(self) -> None:
+        # The iOS build no longer re-execs (patch_ios_skip_reexec.py). A build of the pinned
+        # file that gets away with the call -- two entries, then every marker it prints --
+        # still fails: the gate names the call and the marker that took its place.
+        reexec = reexec_text()
+        self.assertNotIn(gate.SKIP_REEXEC, reexec)
+        self.assertEqual(gate.last_run(reexec), reexec)
+        report = evaluate(boot=reexec)
+        self.assertFalse(report["passed"])
+        self.assertFalse(report["boot"]["passed"])
+        # The verdict names the complete line of the log.
+        self.assertEqual(report["boot"]["failures"], [REEXEC_CALL_LINE])
+        self.assertEqual(failing_markers(report["boot"]), [gate.SKIP_REEXEC])
+        for stage in ("bundle", "angle", "terminal", "stability"):
+            self.assertTrue(report[stage]["passed"], stage)
+        # Without the line of the call the missing marker alone fails the stage.
+        silent = "\n".join(line for line in reexec.splitlines() if line != REEXEC_CALL_LINE) + "\n"
+        self.assertNotEqual(silent, reexec)
+        report = evaluate(boot=silent)
+        self.assertEqual(report["boot"]["failures"], [])
+        self.assertEqual(failing_markers(report["boot"]), [gate.SKIP_REEXEC])
+
+    def test_run_50354278638_boot_log_fails_the_boot_stage(self) -> None:
+        # What the Simulator run left behind: the entry, the call, nothing else. The second
+        # image of the process never reached main() again: no dialog, no window, no crash.
+        self.assertEqual(REEXEC_BOOT_LOG.splitlines(), ["--- main() entered, pid=47148 ---", REEXEC_CALL_LINE])
+        self.assertEqual(gate.last_run(REEXEC_BOOT_LOG), REEXEC_BOOT_LOG)
+        report = evaluate(boot=REEXEC_BOOT_LOG)
+        self.assertFalse(report["passed"])
+        self.assertFalse(report["boot"]["passed"])
+        self.assertEqual(report["boot"]["failures"], [REEXEC_CALL_LINE])
+        # The first missing marker is the one that proves the tested binary carries the fix.
+        self.assertEqual(failing_markers(report["boot"]), [marker for marker, _ in gate.BOOT_MARKERS[1:]])
+        self.assertEqual(failing_markers(report["boot"])[0], "re-exec skipped on iOS")
+        self.assertEqual(report["inputs"]["boot_run_lines"], 2)
+        self.assertTrue(report["boot"]["markers"][0]["ok"])
+        for stage in ("bundle", "angle", "terminal", "stability"):
+            self.assertTrue(report[stage]["passed"], stage)
+        text = gate.format_report(report)
+        self.assertIn("About to call execve() to re-exec", text)
+        self.assertIn("MISSING/BAD re-exec skipped on iOS -> not found after the previous marker", [line.strip() for line in text.splitlines()])
 
     def test_missing_boot_marker_fails_the_boot_stage(self) -> None:
         boot = "\n".join(line for line in BOOT_LINES if line != "SetShaderAPI() returned") + "\n"
@@ -291,9 +347,11 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
 
     def test_boot_markers_must_stay_in_order(self) -> None:
         lines = list(BOOT_LINES)
-        lines[10], lines[11] = lines[11], lines[10]
-        self.assertEqual(lines[10], "CSourceAppSystemGroup::Create() entered")
-        self.assertEqual(lines[11], "About to call steamApplication.Run()")
+        run = lines.index("About to call steamApplication.Run()")
+        self.assertEqual(lines[run + 1], "CSourceAppSystemGroup::Create() entered")
+        lines[run], lines[run + 1] = lines[run + 1], lines[run]
+        self.assertEqual(lines[run], "CSourceAppSystemGroup::Create() entered")
+        self.assertEqual(lines[run + 1], "About to call steamApplication.Run()")
         report = evaluate(boot="\n".join(lines) + "\n")
         self.assertFalse(report["boot"]["passed"])
         # The marker that moved behind the next one is the one no longer found.
@@ -303,16 +361,17 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         # BootDiag()/BootDiag2() append, so a container that survived an earlier start can
         # hold a complete log in front of the start under test.
         fresh = boot_text()
-        truncated = "\n".join(BOOT_LINES[:6]) + "\ndlopen() returned 0x0, dlerror=Library not loaded: @rpath/liblauncher.dylib\n"
+        truncated = "\n".join(BOOT_LINES[:NULL_HANDLE]) + "\ndlopen() returned 0x0, dlerror=Library not loaded: @rpath/liblauncher.dylib\n"
+        self.assertEqual(len(truncated.splitlines()), NULL_HANDLE + 1)
         self.assertEqual(gate.last_run(fresh + truncated), truncated)
         # Without the tail the complete older start would satisfy every marker.
         self.assertTrue(all(entry["ok"] for entry in gate.ordered_markers(fresh + truncated, gate.BOOT_MARKERS)))
         report = evaluate(boot=fresh + truncated)
         self.assertFalse(report["boot"]["passed"])
         # Only the null handle is read; everything the failed start never reached is missing.
-        self.assertEqual(failing_markers(report["boot"]), ["dlopen() returned "] + [marker for marker, _ in gate.BOOT_MARKERS[5:]])
-        self.assertEqual(report["boot"]["markers"][4]["value"], "0x0")
-        self.assertEqual(report["boot"]["markers"][4]["marker"], "dlopen() returned ")
+        self.assertEqual(failing_markers(report["boot"]), ["dlopen() returned "] + [marker for marker, _ in gate.BOOT_MARKERS[NULL_HANDLE + 1:]])
+        self.assertEqual(report["boot"]["markers"][NULL_HANDLE]["value"], "0x0")
+        self.assertEqual(report["boot"]["markers"][NULL_HANDLE]["marker"], "dlopen() returned ")
         self.assertEqual(report["inputs"]["boot_run_lines"], len(truncated.splitlines()))
         # A complete last start passes although the older start failed or stopped early.
         failed_old = "\n".join(line for line in BOOT_LINES if line != "SetShaderAPI() returned") + "AddSystems() returned false\n"
@@ -326,11 +385,13 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         self.assertEqual(gate.last_run("no marker here\n"), "")
         self.assertEqual(gate.last_run(boot_text()), boot_text())
         self.assertEqual(gate.last_run(boot_text() + boot_text()), boot_text())
-        # execve() failed and main() continued in the same process: one entry.
-        single = "\n".join(BOOT_LINES[2:]) + "\n"
-        self.assertEqual(single.count(gate.MAIN_ENTRY), 1)
-        self.assertEqual(gate.last_run(single), single)
-        self.assertEqual(gate.last_run(boot_text() + single), single)
+        # The two entries of a stub that re-exec'd itself belong to one start.
+        reexec = reexec_text()
+        self.assertEqual(reexec.count(gate.MAIN_ENTRY), 2)
+        self.assertEqual(gate.last_run(reexec), reexec)
+        self.assertEqual(gate.last_run(boot_text() + reexec), reexec)
+        # The entry, the call, nothing more (run 50354278638).
+        self.assertEqual(gate.last_run(boot_text() + REEXEC_BOOT_LOG), REEXEC_BOOT_LOG)
         # A start that logged its entry and nothing more is still the start under test.
         entry = "--- main() entered, pid=501 ---\n"
         self.assertEqual(gate.last_run(boot_text() + entry), entry)
