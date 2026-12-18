@@ -23,6 +23,14 @@ angle       CSDLMgr::Init() loaded both embedded ANGLE frameworks, created the
 terminal    PreInit() reached its first game content requirement (gameinfo.txt).
 stability   no crash report was written for the process.
 
+A process the host kernel kills at exec (run 50319061312: ``SIGKILL (Code
+Signature Invalid)`` before dyld ran) writes no boot_diag.log and nothing to
+the log of the device. That is a failed boot and a crash report, not a missing
+input: the boot stage fails, the stability stage names the exception, the
+termination and the code signing flags of the report, and the report repeats
+what the host kernel and amfid printed around it (``host-system-log.txt``) and
+which ad-hoc signature forms the probe of the lifecycle script started in.
+
 Only stderr markers are checked in order. After LauncherMain() installs its spew
 hook, Msg() is written to stderr; stdout carries printf() and everything the
 default spew function printed before the hook, and when both streams share one
@@ -30,7 +38,8 @@ redirected file stdout may arrive late. Lines such as ``SDL version:`` and the
 ``GL_*`` strings of ``-gl_dump_strings`` are therefore kept as information only.
 
 The exit status is 0 only when every stage passed, 1 when a stage failed and 2
-when a required input file is missing. ``--output`` receives the full report as
+when the lifecycle script left no evidence of a start at all (no console, no
+build version, no crash report list). ``--output`` receives the full report as
 JSON. ``ci/phase3-ios/test_check_simulator_runtime.py`` covers the evaluation
 with synthetic logs.
 """
@@ -141,8 +150,61 @@ INFORMATION_PATTERN = re.compile(
     r"GL_RENDERER:|GL_RENDERER=|GL_VENDOR:|GL_VERSION:|SDL version: |DIAG: IOS: dlopen"
 )
 STAGES = ("bundle", "boot", "angle", "terminal", "stability")
-REQUIRED_INPUTS = ("build_version", "boot_diag", "console", "system_log", "crash_reports")
-OPTIONAL_INPUTS = ("engine_log",)
+# Written by simulator_runtime.sh whenever it reached the start of the application.
+REQUIRED_INPUTS = ("build_version", "console", "system_log", "crash_reports")
+# May be absent. boot_diag.log and engine.log exist only when the process got that far
+# (no boot_diag.log fails the boot stage); the host log and the probe exist when the host
+# kept a log store and the probe could be built.
+OPTIONAL_INPUTS = ("boot_diag", "engine_log", "host_system_log", "signature_probe")
+
+# simulator_runtime.sh copies every crash report behind a "===== <path> =====" line, the
+# first 150 lines of the .ips file. Below the .ips header line the fields the verdict
+# names are single-line JSON values.
+CRASH_HEADER = re.compile(r"^===== (.+) =====$", re.MULTILINE)
+# cs_blobs.h of the host kernel (xnu-11215.81.4): the code signing flags of a crash report,
+# every CS_* flag of a process (the composites and the old alias are left out).
+CS_FLAGS = (
+    (0x00000001, "CS_VALID"),
+    (0x00000002, "CS_ADHOC"),
+    (0x00000004, "CS_GET_TASK_ALLOW"),
+    (0x00000008, "CS_INSTALLER"),
+    (0x00000010, "CS_FORCED_LV"),
+    (0x00000020, "CS_INVALID_ALLOWED"),
+    (0x00000100, "CS_HARD"),
+    (0x00000200, "CS_KILL"),
+    (0x00000400, "CS_CHECK_EXPIRATION"),
+    (0x00000800, "CS_RESTRICT"),
+    (0x00001000, "CS_ENFORCEMENT"),
+    (0x00002000, "CS_REQUIRE_LV"),
+    (0x00004000, "CS_ENTITLEMENTS_VALIDATED"),
+    (0x00008000, "CS_NVRAM_UNRESTRICTED"),
+    (0x00010000, "CS_RUNTIME"),
+    (0x00020000, "CS_LINKER_SIGNED"),
+    (0x00100000, "CS_EXEC_SET_HARD"),
+    (0x00200000, "CS_EXEC_SET_KILL"),
+    (0x00400000, "CS_EXEC_SET_ENFORCEMENT"),
+    (0x00800000, "CS_EXEC_INHERIT_SIP"),
+    (0x01000000, "CS_KILLED"),
+    (0x02000000, "CS_NO_UNTRUSTED_HELPERS"),
+    (0x04000000, "CS_PLATFORM_BINARY"),
+    (0x08000000, "CS_PLATFORM_PATH"),
+    (0x10000000, "CS_DEBUGGED"),
+    (0x20000000, "CS_SIGNED"),
+    (0x40000000, "CS_DEV_CODE"),
+    (0x80000000, "CS_DATAVAULT_CONTROLLER"),
+)
+# What the host kernel and amfid print when a signature is rejected: the MACF failure of
+# the main binary, a blob that does not match the signature, the amfid verdicts.
+HOST_SIGNATURE_PATTERN = re.compile(
+    r"failed fatally|through MACF policy|load code signature error"
+    r"|embedded signature doesn't match attached|Invalidated flags"
+    r"|AppleMobileFileIntegrityError|AMFI:"
+)
+# A line of ``log show --style compact`` starts with its timestamp; a kernel message of
+# several lines continues on lines without one.
+TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}")
+# One ``probe_<field>=<value>`` pair of signature-probe.txt; a value ends at the next pair.
+PROBE_FIELD = re.compile(r"probe_([a-z_0-9]+)=((?:(?! probe_).)*)")
 
 
 def read_text(path: Path | None) -> tuple[str, str]:
@@ -218,7 +280,164 @@ def matching_lines(text: str, pattern: re.Pattern[str], limit: int = 40) -> list
     return lines
 
 
-def evaluate(build_version: str, boot_diag: str, console: str, system_log: str, engine_log: str, crash_reports: str) -> dict:
+def crash_field(block: str, key: str):
+    """Return the JSON value of the report line ``"key" : value``; None when there is none."""
+    match = re.search(r'"' + re.escape(key) + r'"\s*:\s*(\{[^\n]*?\}|"[^"\n]*"|-?\d+)', block)
+    if match is None:
+        return None
+    try:
+        return json.loads(match.group(1))
+    except ValueError:
+        return None
+
+
+def parse_crash_reports(text: str) -> list[dict]:
+    """Return one entry per crash report of crash-reports.txt.
+
+    A report starts with its ``===== <path> =====`` line and holds the first lines of
+    the .ips file; ``process``, ``exception``, ``termination`` and ``code_signing_flags``
+    come from its fields. A file that only names reports, one path per line, is read
+    as such, and so is a report whose fields were cut off or cannot be parsed.
+    """
+    headers = list(CRASH_HEADER.finditer(text))
+    reports: list[dict] = []
+    if not headers:
+        for line in text.splitlines():
+            if line.strip():
+                reports.append({"path": line.strip()[:300], "process": None, "exception": None, "termination": None, "code_signing_flags": None})
+        return reports
+    for index, header in enumerate(headers):
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
+        block = text[header.end() : end]
+        reports.append(
+            {
+                "path": header.group(1).strip(),
+                "process": crash_field(block, "procName"),
+                "exception": crash_field(block, "exception"),
+                "termination": crash_field(block, "termination"),
+                "code_signing_flags": crash_field(block, "codeSigningFlags"),
+            }
+        )
+    return reports
+
+
+def killed_by_signature(report: dict) -> bool:
+    """True for a process the kernel killed for its code signature (namespace CODESIGNING)."""
+    termination = report.get("termination")
+    return isinstance(termination, dict) and termination.get("namespace") == "CODESIGNING"
+
+
+def describe_crash(report: dict) -> str:
+    """Name a crash report the way its .ips file does."""
+    parts = [str(report.get("path") or report.get("process") or "crash report")]
+    exception = report.get("exception")
+    if isinstance(exception, dict):
+        parts.append(f"{exception.get('type')} {exception.get('signal')}")
+    termination = report.get("termination")
+    if isinstance(termination, dict):
+        parts.append(f"termination {termination.get('namespace')} code {termination.get('code')} {termination.get('indicator')}")
+    flags = report.get("code_signing_flags")
+    if isinstance(flags, int):
+        names = [name for bit, name in CS_FLAGS if flags & bit]
+        parts.append(f"codeSigningFlags {flags:#x} ({', '.join(names) or 'no flag of cs_blobs.h'})")
+    return "; ".join(parts)
+
+
+def matching_passages(text: str, pattern: re.Pattern[str], limit: int = 20, following: int = 2) -> list[str]:
+    """Return the lines matching ``pattern``, each with up to ``following`` continuation lines.
+
+    The reason behind ``code signature validation failed fatally:`` is printed as the
+    next line of the same kernel message; it is kept with the line that introduces it.
+    """
+    lines = text.splitlines()
+    passages: list[str] = []
+    seen: set[str] = set()
+    for index, line in enumerate(lines):
+        if not pattern.search(line) or line in seen:
+            continue
+        seen.add(line)
+        passage = [" ".join(line.split())]
+        for continuation in lines[index + 1 : index + 1 + following]:
+            if not continuation.strip() or TIMESTAMP.match(continuation):
+                break
+            passage.append(" ".join(continuation.split()))
+        passages.append("\n      ".join(passage)[:700])
+        if len(passages) >= limit:
+            break
+    return passages
+
+
+def parse_probe(text: str) -> list[dict]:
+    """Return the ``probe_<field>=<value>`` lines of signature-probe.txt, one record per form.
+
+    The keys are the field names without ``probe_``: variant, signature, error, exit,
+    stopped_after_120s, main_ran, crash.
+    """
+    records: list[dict] = []
+    for line in text.splitlines():
+        fields = dict(PROBE_FIELD.findall(line))
+        if fields.get("variant"):
+            records.append(fields)
+    return records
+
+
+def probe_termination(value: str) -> str:
+    """Name how a probe process ended, from its ``probe_crash`` value.
+
+    The lifecycle script copies the ``"termination" : {...}`` line of the crash report
+    behind ``probe_crash=``, or ``none`` when no report was written.
+    """
+    if not value or value == "none":
+        return "no crash report"
+    start = value.find("{")
+    try:
+        termination = json.loads(value[start:]) if start >= 0 else None
+    except ValueError:
+        termination = None
+    if not isinstance(termination, dict):
+        return "crash report without a parsable termination"
+    indicator = termination.get("indicator")
+    return f"{indicator} ({termination.get('namespace')} code {termination.get('code')})" if indicator else str(termination)
+
+
+def describe_probe(records: list[dict]) -> list[str]:
+    """One line per probe form, then what the forms tell apart, when they do."""
+    lines = []
+    ran: dict[str, bool] = {}
+    for item in records:
+        variant = item["variant"]
+        if item.get("error"):
+            lines.append(f"{variant}: could not be started ({item['error']})")
+            continue
+        ran[variant] = item.get("main_ran") == "yes"
+        lines.append(
+            f"{variant}: main() {'ran' if ran[variant] else 'did not run'}, "
+            f"simctl exit {item.get('exit') or '?'}, {probe_termination(item.get('crash', ''))}, "
+            f"signature {item.get('signature') or 'unknown'}"
+        )
+    # Run 50319061312 started hl2_launcher in the adhoc-entitlements form and the kernel
+    # killed it at exec; the Simulator bundle now takes the adhoc form. When the probe
+    # started one of them and not the other on this host, that difference is measured here.
+    for started, rejected in (("adhoc", "adhoc-entitlements"), ("adhoc-entitlements", "adhoc"), ("linker", "adhoc-entitlements")):
+        if ran.get(started) and ran.get(rejected) is False:
+            killed = next((item for item in records if item.get("variant") == rejected), {})
+            lines.append(
+                f"probe comparison: {started} started on this host and {rejected} did not "
+                f"({probe_termination(killed.get('crash', ''))})"
+            )
+    return lines
+
+
+def evaluate(
+    build_version: str,
+    boot_diag: str,
+    console: str,
+    system_log: str,
+    engine_log: str,
+    crash_reports: str,
+    host_system_log: str = "",
+    signature_probe: str = "",
+) -> dict:
     """Evaluate every stage from the collected log texts."""
     platform = re.search(r"^\s*platform\s+(\S+)", build_version, re.MULTILINE)
     minos = re.search(r"^\s*minos\s+(\S+)", build_version, re.MULTILINE)
@@ -252,10 +471,19 @@ def evaluate(build_version: str, boot_diag: str, console: str, system_log: str, 
     terminal_stage = {"message": terminal.group(0) if terminal else None}
     terminal_stage["passed"] = terminal is not None
 
-    reports = [line.strip() for line in crash_reports.splitlines() if line.strip()]
+    reports = parse_crash_reports(crash_reports)
     loader_errors = matching_lines(console + "\n" + system_log, LOADER_ERROR_PATTERN)
     stability = {"crash_reports": reports, "loader_errors": loader_errors}
     stability["passed"] = not reports
+    # A crash report and no "--- main() entered" in boot_diag.log: the process died
+    # before main() could write anything, at exec or in the dynamic loader.
+    stability["before_main"] = bool(reports) and MAIN_ENTRY not in boot_diag
+    stability["killed_by_signature"] = any(killed_by_signature(report) for report in reports)
+
+    signature = {
+        "host_log": matching_passages(host_system_log, HOST_SIGNATURE_PATTERN),
+        "probe": parse_probe(signature_probe),
+    }
 
     report = {
         "inputs": {
@@ -264,12 +492,14 @@ def evaluate(build_version: str, boot_diag: str, console: str, system_log: str, 
             "console_lines": len(console.splitlines()),
             "system_log_lines": len(system_log.splitlines()),
             "engine_log_lines": len(engine_log.splitlines()),
+            "host_system_log_lines": len(host_system_log.splitlines()),
         },
         "bundle": bundle,
         "boot": boot,
         "angle": angle,
         "terminal": terminal_stage,
         "stability": stability,
+        "signature": signature,
         "information": matching_lines(combined, INFORMATION_PATTERN),
     }
     report["passed"] = all(report[stage]["passed"] for stage in STAGES)
@@ -290,6 +520,15 @@ def format_report(report: dict) -> str:
                 lines.append(f"      FAILURE   {failure}")
             if stage == "angle":
                 lines.append(f"      unattended start: {detail['unattended_start'] or 'NOT FOUND'}")
+            if good == 0:
+                # Not one marker exists, so the per-marker list would repeat one fact; the
+                # fact is where the process stopped.
+                where, reached = ("boot_diag.log", "main()") if stage == "boot" else ("the console", "CSDLMgr::Init()")
+                if stage == "boot" and detail.get("log") in ("missing", "not provided"):
+                    lines.append(f"      {where} was not collected: no marker of this start exists")
+                else:
+                    lines.append(f"      {where} holds no marker of the engine: the process never reached {reached}")
+                continue
             for entry in detail["markers"]:
                 if entry["ok"]:
                     continue
@@ -299,8 +538,23 @@ def format_report(report: dict) -> str:
             lines.append(f"  {stage:<11} {status}  {detail['message'] or 'gameinfo.txt requirement NOT reached'}")
         else:
             lines.append(f"  {stage:<11} {status}  crash reports: {len(detail['crash_reports'])}")
-            for item in detail["crash_reports"] + detail["loader_errors"]:
+            for item in detail["crash_reports"]:
+                lines.append("      " + describe_crash(item))
+            if detail.get("killed_by_signature"):
+                lines.append("      killed by the kernel at exec: the signature of the main executable was rejected")
+            if detail.get("before_main"):
+                lines.append('      the process never reached main(): boot_diag.log holds no "--- main() entered"')
+            for item in detail["loader_errors"]:
                 lines.append(f"      {item}")
+    signature = report["signature"]
+    lines.append("  host signature log:")
+    if signature["host_log"]:
+        lines.extend(f"      {item}" for item in signature["host_log"])
+    else:
+        lines.append("      (none)")
+    lines.append("  signature probe:")
+    probe = describe_probe(signature["probe"])
+    lines.extend(f"      {item}" for item in probe or ["(none)"])
     lines.append("  information:")
     information = report["information"]
     lines.extend(f"      {item}" for item in information)
@@ -312,16 +566,20 @@ def format_report(report: dict) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--build-version", type=Path, required=True, help="vtool -show-build output of hl2_launcher")
-    parser.add_argument("--boot-diag", type=Path, required=True, help="Documents/boot_diag.log of the app")
+    parser.add_argument("--boot-diag", type=Path, required=True, help="Documents/boot_diag.log of the app; absent when the process never reached main()")
     parser.add_argument("--console", type=Path, required=True, help="output of simctl launch --console")
     parser.add_argument("--system-log", type=Path, required=True, help="output of simctl spawn log show for the process")
     parser.add_argument("--engine-log", type=Path, help="Documents/engine.log of the app, if it was written")
-    parser.add_argument("--crash-reports", type=Path, required=True, help="list of crash reports written during the run")
+    parser.add_argument("--crash-reports", type=Path, required=True, help="crash reports written during the run")
+    parser.add_argument("--host-system-log", type=Path, help="unified log of the host kernel and amfid (log show)")
+    parser.add_argument("--signature-probe", type=Path, help="probe_variant=... lines of the signature probe")
     parser.add_argument("--output", type=Path, help="write the JSON report here")
     arguments = parser.parse_args()
 
-    # A missing required file means the collecting step did not run or failed: that is not
-    # an evaluation of the engine, so report it and do not write a gate report.
+    # A missing required file means the lifecycle script did not reach the start of the
+    # application at all: that is not an evaluation of the engine, so report it and do
+    # not write a gate report. boot_diag.log is not among them: a process that the kernel
+    # kills at exec writes none, and that is a failed boot with a crash report.
     missing = [str(getattr(arguments, name)) for name in REQUIRED_INPUTS if not getattr(arguments, name).is_file()]
     if missing:
         for path in missing:
@@ -329,11 +587,13 @@ def main() -> int:
         return 2
 
     # The order of evaluate()'s parameters.
-    names = ("build_version", "boot_diag", "console", "system_log", "engine_log", "crash_reports")
+    names = ("build_version", "boot_diag", "console", "system_log", "engine_log", "crash_reports", "host_system_log", "signature_probe")
     assert set(names) == set(REQUIRED_INPUTS) | set(OPTIONAL_INPUTS)
     texts = {name: read_text(getattr(arguments, name)) for name in names}
     report = evaluate(*(texts[name][0] for name in names))
     report["inputs"].update({name: texts[name][1] for name in names})
+    # Whether boot_diag.log was collected at all (read, missing, not provided).
+    report["boot"]["log"] = texts["boot_diag"][1]
     output = format_report(report)
     if arguments.output:
         arguments.output.parent.mkdir(parents=True, exist_ok=True)

@@ -71,6 +71,8 @@ GATE_FILES = {
     "system_log": "system-log.txt",
     "engine_log": "engine.log",
     "crash_reports": "crash-reports.txt",
+    "host_system_log": "host-system-log.txt",
+    "signature_probe": "signature-probe.txt",
 }
 
 
@@ -303,6 +305,105 @@ class SimulatorRuntimeWorkflowTest(unittest.TestCase):
         self.assertIn("--predicate 'process == \"hl2_launcher\"'", self.lifecycle)
         self.assertIn("trap shutdown_simulator EXIT\n", self.lifecycle)
         self.assertIn("trap - EXIT\n", self.lifecycle)
+
+    def test_lifecycle_looks_up_the_data_container_again_after_the_run(self) -> None:
+        # boot_diag.log is the boot stage of the gate, and iOS can create the data
+        # container, or its Documents directory, only when the application first starts. A
+        # lookup made right after the install alone would leave that file uncopied when the
+        # process did get that far.
+        lookup = 'xcrun simctl get_app_container "$udid" "$BUNDLE_ID" data'
+        before, after = self.lifecycle.split('record "wait ended after', 1)
+        self.assertIn(lookup, before)
+        self.assertEqual(self.lifecycle.count(lookup), 2)
+        self.assertIn('if [ -z "$documents" ]; then\n', after)
+        self.assertIn('documents="$container/Documents"\n', after)
+        copies = after.split("for name in boot_diag.log engine.log; do", 1)[1]
+        self.assertIn('[ -n "$documents" ] && [ -f "$documents/$name" ]', copies)
+
+    def test_lifecycle_collects_the_signature_evidence_of_a_kill_at_exec(self) -> None:
+        # Run 50319061312: the host kernel ended hl2_launcher at its exec, before dyld ran.
+        # The device log (system-log.txt) is taken inside the Simulator and for that process
+        # only, so it holds nothing of it. The lifecycle script therefore also collects the
+        # signature of the installed executable, a probe of the three ad-hoc signature forms
+        # and the log of the host kernel and amfid: after the evidence of the run, before the
+        # Simulator is shut down, and never in the way of the exit status 0 of the script.
+        lifecycle = self.lifecycle
+        crash_reports = lifecycle.index('record "crash reports: ')
+        signature = lifecycle.index('codesign -dvvv --verbose=4 "$installed/hl2_launcher"')
+        entitlements = lifecycle.index('codesign -d --entitlements - "$installed/hl2_launcher"')
+        probe = lifecycle.index("signature_probe() {")
+        probe_call = lifecycle.index("signature_probe || record ")
+        host = lifecycle.index('/usr/bin/log show --start "$started_at" --info --style compact --predicate "$host_predicate"')
+        shutdown = lifecycle.rindex('xcrun simctl shutdown "$udid"')
+        self.assertLess(crash_reports, signature)
+        self.assertLess(signature, entitlements)
+        self.assertLess(entitlements, probe)
+        self.assertLess(probe, probe_call)
+        self.assertLess(probe_call, host)
+        self.assertLess(host, shutdown)
+        self.assertTrue(lifecycle.endswith("exit 0\n"))
+        for name in ("installed-signature.txt", "signature-probe.txt", "signature-probe-crash-reports.txt", "host-system-log.txt"):
+            with self.subTest(file=name):
+                self.assertIn(f'$EVIDENCE/{name}', lifecycle)
+                self.assertIn(name, lifecycle.split("\nsignature_probe() {", 1)[0])
+        # The engine is started exactly once; the count is part of run.txt.
+        self.assertEqual(lifecycle.count('xcrun simctl launch --console "$udid" "$BUNDLE_ID"'), 1)
+        self.assertIn('record "launch attempts=1"\n', lifecycle)
+        self.assertLess(lifecycle.index('record "launch attempts=1"'), probe)
+        # The host log is the unified log of the host from the start of the application on:
+        # the kernel and amfid, read without sudo first and as root when that holds no
+        # kernel line.
+        self.assertIn("host_predicate='process == \"kernel\" OR process == \"amfid\"'\n", lifecycle)
+        self.assertIn("if ! grep -q -i 'kernel' \"$EVIDENCE/host-system-log.txt\"; then\n", lifecycle)
+        self.assertIn('sudo -n /usr/bin/log show --start "$started_at" --info --style compact --predicate "$host_predicate"', lifecycle)
+        launch = lifecycle.index('SIMCTL_CHILD_IOS_AUTOSTART_ARGS="$AUTOSTART_ARGS" xcrun simctl launch --console')
+        self.assertIn("started_at=\"$(date '+%Y-%m-%d %H:%M:%S')\"\nrecord \"launch_started=$started_at\"\ntouch \"$EVIDENCE/.start\"\n", lifecycle)
+        self.assertLess(lifecycle.index("started_at=\"$(date"), launch)
+        # Taken once, before the start; read by the record line and both log show calls.
+        self.assertEqual(lifecycle.count("started_at="), 1)
+        self.assertEqual(lifecycle.count("$started_at"), 3)
+        # The probe takes the three forms the main executable can take ...
+        self.assertIn("for variant in linker adhoc adhoc-entitlements; do\n", lifecycle)
+        self.assertIn('id="$BUNDLE_ID.probe.$variant"\n', lifecycle)
+        self.assertIn("xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator", lifecycle)
+        self.assertIn('codesign --force --sign - --timestamp=none "$bundle/SignatureProbe" 2>&1 \\\n', lifecycle)
+        self.assertIn('codesign --force --sign - --timestamp=none --entitlements "$work/get-task-allow.plist" "$bundle/SignatureProbe" 2>&1 \\\n', lifecycle)
+        self.assertEqual(lifecycle.count('codesign --force --sign - --timestamp=none --entitlements "$work/get-task-allow.plist" "$bundle'), 2)
+        self.assertEqual(lifecycle.count('codesign --force --sign - --timestamp=none "$bundle" 2>&1'), 1)
+        self.assertEqual(lifecycle.count('--entitlements "$work/get-task-allow.plist"'), 2)
+        # ... is built and started in its own bundle identifier, removed afterwards ...
+        self.assertIn('xcrun simctl uninstall "$udid" "$id" >/dev/null 2>&1 || true\n', lifecycle)
+        self.assertIn('xcrun simctl launch --console "$udid" "$id"', lifecycle)
+        # ... waits for a bounded time ...
+        self.assertIn("while kill -0 \"$pid\" 2>/dev/null && [ $((SECONDS - started)) -lt 120 ]; do\n", lifecycle)
+        # ... and reports one line per form in the vocabulary the gate parses.
+        self.assertIn('echo "probe_variant=$variant probe_signature=$flags probe_exit=$status probe_stopped_after_120s=$timed_out probe_main_ran=$ran probe_crash=$termination"', lifecycle)
+        self.assertIn('probe_error=compile', lifecycle)
+        self.assertIn('probe_error=codesign', lifecycle)
+        self.assertIn('probe_error=install', lifecycle)
+        # Under ``set -euo pipefail`` a failed step of the probe must still reach its
+        # probe_error= line: every command of the probe that can fail is guarded.
+        for guarded in (
+            '-o "$bundle/SignatureProbe" "$work/main.c" 2>&1 || echo "clang exit status $?"',
+            "} >> \"$console\" && signed=0 || signed=1\n",
+            'codesign -dvvv "$bundle/SignatureProbe" 2>&1 || echo "codesign -dvvv exit status $?"\n',
+            'codesign -d --entitlements - "$bundle/SignatureProbe" 2>&1 || echo "codesign -d --entitlements exit status $?"\n',
+            'xcrun simctl install "$udid" "$bundle" >> "$console" 2>&1; then\n',
+            "wait \"$pid\" 2>/dev/null || status=$?\n",
+            'head -n 60 "$report" || echo "head exit status $?"',
+            "signature_probe || record ",
+        ):
+            # assertTrue keeps a failure from printing the whole script.
+            with self.subTest(guarded=guarded.strip()):
+                self.assertTrue(guarded in lifecycle, guarded)
+        self.assertIn("\treturn 0\n}\n", lifecycle)
+        # The crash reports of the probe are kept apart from the ones of the engine.
+        self.assertIn("-name 'SignatureProbe*'", lifecycle)
+        self.assertIn('} >> "$EVIDENCE/signature-probe-crash-reports.txt"', lifecycle)
+        # The signature of the installed executable is dumped after the run, from the
+        # installed bundle, with its entitlements.
+        self.assertIn('codesign -dvvv --verbose=4 "$installed/hl2_launcher" 2>&1 || echo "codesign -dvvv exit status $?"\n', lifecycle)
+        self.assertIn('codesign -d --entitlements - "$installed/hl2_launcher" 2>&1 || echo "codesign -d --entitlements exit status $?"\n', lifecycle)
 
     def test_workflow_is_valid_yaml(self) -> None:
         # The text checks above do not need PyYAML; GitHub does. A colon inside an

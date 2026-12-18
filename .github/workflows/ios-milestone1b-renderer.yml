@@ -381,6 +381,9 @@ jobs:
           runtime="$sim/runtime"
           # Exit 2 means the evidence was not collected (the previous step did not run
           # or failed); that is not a verdict on the engine, but it fails the job too.
+          # boot_diag.log is absent when the process never reached main() (the host
+          # kernel ended run 50319061312 at exec); that is a failed boot (exit 1). The
+          # host log and the signature probe are evidence of such a kill and never gate.
           python3 ci/phase3-ios/check_simulator_runtime.py \
             --build-version "$runtime/build-version.txt" \
             --boot-diag "$runtime/boot_diag.log" \
@@ -388,6 +391,8 @@ jobs:
             --system-log "$runtime/system-log.txt" \
             --engine-log "$runtime/engine.log" \
             --crash-reports "$runtime/crash-reports.txt" \
+            --host-system-log "$runtime/host-system-log.txt" \
+            --signature-probe "$runtime/signature-probe.txt" \
             --output "$sim/reports/simulator-runtime-gate.json" \
             | tee "$sim/logs/simulator-runtime-gate.txt"
 

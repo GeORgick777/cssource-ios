@@ -18,6 +18,16 @@
 #   crash-reports.txt   crash reports written for the process          stability stage
 #   screenshot.png      the Simulator screen before the process was terminated
 #   run.txt             device, timing and the reason the wait ended
+#   installed-signature.txt  codesign -d of hl2_launcher where it was installed
+#   signature-probe.txt one line per ad-hoc signature form a small probe program
+#                       was started in (signature-probe-<form>.txt holds the output
+#                       of each, signature-probe-crash-reports.txt their crash reports)
+#   host-system-log.txt unified log of the host kernel and amfid around the starts
+#
+# A process the host kernel kills at exec (run 50319061312: SIGKILL, Code Signature
+# Invalid, before dyld ran) writes neither boot_diag.log nor anything to the log of the
+# device. Its crash report is copied like any other, the probe shows which signature
+# forms this host starts at all, and the kernel's own reason is in host-system-log.txt.
 #
 # Usage: simulator_runtime.sh EVIDENCE_DIR APP_BUNDLE BUNDLE_ID
 # Environment: AUTOSTART_ARGS (default "-gl_dump_strings"), WAIT_SECONDS (240),
@@ -85,6 +95,10 @@ fi
 installed="$(xcrun simctl get_app_container "$udid" "$BUNDLE_ID" app 2>/dev/null || true)"
 record "installed_app=$installed"
 
+# The start of the application, in the local time of the host that ``log show --start`` takes:
+# the unified log of the host is read from here on, after the run.
+started_at="$(date '+%Y-%m-%d %H:%M:%S')"
+record "launch_started=$started_at"
 touch "$EVIDENCE/.start"
 console="$EVIDENCE/console.txt"
 : > "$console"
@@ -157,6 +171,15 @@ xcrun simctl spawn "$udid" log show --last 15m --style compact \
 	--predicate 'process == "hl2_launcher"' > "$EVIDENCE/system-log.txt" 2>&1 \
 	|| record "log show failed"
 
+# iOS can create the data container, or its Documents directory, on the first start of the
+# application rather than at install time: ask again when it was not there before the run.
+if [ -z "$documents" ]; then
+	container="$(xcrun simctl get_app_container "$udid" "$BUNDLE_ID" data 2>/dev/null || true)"
+	if [ -n "$container" ] && [ -d "$container/Documents" ]; then
+		documents="$container/Documents"
+		record "documents=$documents (created by the run)"
+	fi
+fi
 for name in boot_diag.log engine.log; do
 	if [ -n "$documents" ] && [ -f "$documents/$name" ]; then
 		cp "$documents/$name" "$EVIDENCE/$name"
@@ -189,6 +212,194 @@ if [ -d "$reports" ]; then
 	done < "$EVIDENCE/crash-report-files.txt"
 fi
 record "crash reports: $(grep -c '^===== ' "$EVIDENCE/crash-reports.txt" || true)"
+record "launch attempts=1"
+
+# What the kernel was shown: the signature of the main executable where it was installed.
+if [ -n "$installed" ] && [ -f "$installed/hl2_launcher" ]; then
+	{
+		codesign -dvvv --verbose=4 "$installed/hl2_launcher" 2>&1 || echo "codesign -dvvv exit status $?"
+		codesign -d --entitlements - "$installed/hl2_launcher" 2>&1 || echo "codesign -d --entitlements exit status $?"
+	} > "$EVIDENCE/installed-signature.txt" || record "codesign -d of the installed hl2_launcher failed"
+fi
+
+# Which ad-hoc signatures this host starts at all. Run 50319061312 ended in SIGKILL (Code
+# Signature Invalid) at the only exec of hl2_launcher, before dyld ran, and the policy
+# behind that is not public. A program that prints one line is therefore started in the
+# three forms the bundle can take, each installed as its own application:
+#   linker              as ld signs it (adhoc, linker-signed): the form of the Phase 3
+#                       application, which started on the macOS CI runner (run 50315232897)
+#   adhoc               as package-ipa.sh signs the Simulator bundle: two codesign passes
+#                       without entitlements
+#   adhoc-entitlements  the two passes with the entitlements of the device bundle: the
+#                       form run 50319061312 started
+# The results are evidence for check_simulator_runtime.py and never gate.
+signature_probe() {
+	local work variant bundle id console pid status timed_out started ran flags found report termination signed
+	local reports="$HOME/Library/Logs/DiagnosticReports"
+	work="$(mktemp -d "${TMPDIR:-/tmp}/cssource-signature-probe.XXXXXX")" || return 1
+	cat > "$work/main.c" <<'EOF'
+#include <stdio.h>
+#include <unistd.h>
+int main(void) {
+	printf("signature probe: main() ran\n");
+	fflush(stdout);
+	sleep(3);
+	return 0;
+}
+EOF
+	cat > "$work/get-task-allow.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>get-task-allow</key>
+	<true/>
+</dict>
+</plist>
+EOF
+	: > "$EVIDENCE/signature-probe.txt"
+	: > "$EVIDENCE/signature-probe-crash-reports.txt"
+	for variant in linker adhoc adhoc-entitlements; do
+		id="$BUNDLE_ID.probe.$variant"
+		bundle="$work/$variant/SignatureProbe.app"
+		console="$EVIDENCE/signature-probe-$variant.txt"
+		mkdir -p "$bundle"
+		{
+			echo "bundle_id=$id"
+			echo "--- clang ---"
+			xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator \
+				-o "$bundle/SignatureProbe" "$work/main.c" 2>&1 || echo "clang exit status $?"
+		} > "$console"
+		if [ ! -f "$bundle/SignatureProbe" ]; then
+			echo "probe_variant=$variant probe_error=compile" | tee -a "$EVIDENCE/signature-probe.txt"
+			continue
+		fi
+		cat > "$bundle/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>SignatureProbe</string>
+	<key>CFBundleIdentifier</key>
+	<string>$id</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>SignatureProbe</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>CFBundleSupportedPlatforms</key>
+	<array>
+		<string>iPhoneSimulator</string>
+	</array>
+	<key>MinimumOSVersion</key>
+	<string>15.0</string>
+</dict>
+</plist>
+EOF
+		signed=0
+		case "$variant" in
+			linker) ;;
+			adhoc)
+				{
+					echo "--- codesign, no entitlements ---"
+					codesign --force --sign - --timestamp=none "$bundle/SignatureProbe" 2>&1 \
+						&& codesign --force --sign - --timestamp=none "$bundle" 2>&1
+				} >> "$console" && signed=0 || signed=1
+				;;
+			adhoc-entitlements)
+				{
+					echo "--- codesign, get-task-allow ---"
+					codesign --force --sign - --timestamp=none --entitlements "$work/get-task-allow.plist" "$bundle/SignatureProbe" 2>&1 \
+						&& codesign --force --sign - --timestamp=none --entitlements "$work/get-task-allow.plist" "$bundle" 2>&1
+				} >> "$console" && signed=0 || signed=1
+				;;
+		esac
+		{
+			echo "--- codesign -d of the main executable ---"
+			codesign -dvvv "$bundle/SignatureProbe" 2>&1 || echo "codesign -dvvv exit status $?"
+			codesign -d --entitlements - "$bundle/SignatureProbe" 2>&1 || echo "codesign -d --entitlements exit status $?"
+		} >> "$console"
+		flags="$(grep -o -E 'flags=0x[0-9a-f]+\([^)]*\)' "$console" | sed -n '1p' || true)"
+		if [ "$signed" != "0" ]; then
+			echo "probe_variant=$variant probe_signature=$flags probe_error=codesign" | tee -a "$EVIDENCE/signature-probe.txt"
+			continue
+		fi
+		xcrun simctl uninstall "$udid" "$id" >/dev/null 2>&1 || true
+		if ! xcrun simctl install "$udid" "$bundle" >> "$console" 2>&1; then
+			echo "probe_variant=$variant probe_signature=$flags probe_error=install" | tee -a "$EVIDENCE/signature-probe.txt"
+			continue
+		fi
+		echo "--- simctl launch --console ---" >> "$console"
+		touch "$EVIDENCE/.probe-$variant"
+		xcrun simctl launch --console "$udid" "$id" >> "$console" 2>&1 &
+		pid=$!
+		started=$SECONDS
+		while kill -0 "$pid" 2>/dev/null && [ $((SECONDS - started)) -lt 120 ]; do
+			sleep 2
+		done
+		status=0
+		timed_out=no
+		if kill -0 "$pid" 2>/dev/null; then
+			timed_out=yes
+			xcrun simctl terminate "$udid" "$id" >> "$console" 2>&1 || true
+			sleep 3
+			kill "$pid" 2>/dev/null || true
+		fi
+		wait "$pid" 2>/dev/null || status=$?
+		xcrun simctl uninstall "$udid" "$id" >/dev/null 2>&1 || true
+		ran=no
+		if grep -q -F "signature probe: main() ran" "$console"; then
+			ran=yes
+		fi
+		# ReportCrash needs a moment for the report of a process the kernel killed.
+		found=""
+		for _ in 1 2 3 4 5 6; do
+			found="$(find "$reports" -type f -newer "$EVIDENCE/.probe-$variant" -name 'SignatureProbe*' 2>/dev/null || true)"
+			[ -z "$found" ] || break
+			[ "$ran" = "yes" ] && break
+			sleep 2
+		done
+		report="$(printf '%s\n' "$found" | sed -n '1p')"
+		termination=none
+		if [ -n "$report" ] && [ -f "$report" ]; then
+			termination="$(grep -o -E '"termination" : \{[^}]*\}' "$report" 2>/dev/null | tr '\n' ' ' || true)"
+			{
+				echo "===== $report ====="
+				head -n 60 "$report" || echo "head exit status $?"
+			} >> "$EVIDENCE/signature-probe-crash-reports.txt"
+		fi
+		echo "probe_variant=$variant probe_signature=$flags probe_exit=$status probe_stopped_after_120s=$timed_out probe_main_ran=$ran probe_crash=$termination" \
+			| tee -a "$EVIDENCE/signature-probe.txt"
+	done
+	return 0
+}
+signature_probe || record "signature probe failed"
+
+# The kernel's reason for rejecting a signature goes to the unified log of the host
+# (mac_vnode_check_signature, "load code signature error"), not to the log of the device
+# that system-log.txt holds. An administrator reads it without sudo; root sees everything,
+# so a root copy follows when the first one holds no kernel line at all. The window opens
+# at the start of the application, so the log of the probe starts is part of it.
+host_predicate='process == "kernel" OR process == "amfid"'
+/usr/bin/log show --start "$started_at" --info --style compact --predicate "$host_predicate" \
+	> "$EVIDENCE/host-system-log.txt" 2>&1 || record "host log show failed"
+if ! grep -q -i 'kernel' "$EVIDENCE/host-system-log.txt"; then
+	{
+		echo "===== log show as root ====="
+		sudo -n /usr/bin/log show --start "$started_at" --info --style compact --predicate "$host_predicate" 2>&1 \
+			|| echo "log show as root failed"
+	} >> "$EVIDENCE/host-system-log.txt"
+fi
+record "host signature lines: $(grep -c -i -E 'signature|amfi' "$EVIDENCE/host-system-log.txt" || true)"
+grep -i -E 'signature|amfi' "$EVIDENCE/host-system-log.txt" | sed -n '1,40p' || true
 
 xcrun simctl shutdown "$udid" 2>&1 | tee -a "$EVIDENCE/run.txt" || true
 trap - EXIT
