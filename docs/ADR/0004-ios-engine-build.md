@@ -98,12 +98,15 @@ Renderer Link Gate (M1B-B) собирает полный upstream граф че�
 
 5. ANGLE frameworks грузятся из bundle. `CSDLMgr::Init()` вызывает
    `dlopen("libEGL.framework/libEGL")` — путь со слэшем, который dyld resolve'ит
-   относительно рабочего каталога (при старте он меняется трижды: resource path,
-   `Documents`, каталог исполняемого файла), а frameworks лежат только в
+   относительно рабочего каталога (при старте он меняется дважды: resource path
+   bundle, затем `Documents`; `_chdir( GetBaseDirectory() )` в `LauncherMain()`
+   ничего не меняет, потому что `GetBaseDirectory()` на iOS пуст — исправлено
+   2026-12-19, ранее здесь назывался третий каталог), а frameworks лежат только в
    `<bundle>/Frameworks/`. `ci/phase3-ios/patch_ios_angle_bundle_load.py` добавляет
    helper `IOS_OpenFrameworkLibrary()`: сначала `<APP_LIB_PATH>/Frameworks/<name>`,
    затем bare name; результат каждого `dlopen` печатается как `DIAG: IOS: dlopen(...)`.
-   Диалоговый путь устройства патч не меняет.
+   Диалоговый путь устройства патч не меняет. В Simulator helper проверен прогоном
+   `50378640944`: оба framework загружены `(loaded from the bundle)`.
 6. Simulator runtime gate (M1B-C) — opt-in job `simulator-runtime` в существующем
    renderer workflow (`workflow_dispatch` с input `simulator`), на свежем дереве
    upstream: та же последовательность патчей и audits, Simulator-сборка ANGLE и
@@ -140,8 +143,9 @@ Renderer Link Gate (M1B-B) собирает полный upstream граф че�
    вызывается (run `50354278638`). `ci/phase3-ios/patch_ios_skip_reexec.py`
    сохраняет операторы desktop-сборки под `#ifndef IOS` и пишет на iOS маркер
    `re-exec skipped on iOS`; применяется в device- и Simulator-цепочках
-   renderer workflow. Исправление проверено тестами локально; в Simulator на
-   дату дополнения — NOT TESTED.
+   renderer workflow. Исправление проверено тестами локально; на дату дополнения
+   в Simulator — NOT TESTED. Проверено прогоном 2026-12-18: run `50378640944`
+   (commit `93891c6b…`) — маркер `re-exec skipped on iOS` напечатан, `boot 20/20`.
 
 Последствия: успешная линковка отдельных библиотек (включая `libclient.dylib`)
 не считается доказательством готовности движка или игры; критерием остаются
@@ -151,7 +155,11 @@ artifact; runtime-доказательством считается только
 screenshot и вердиктом `check_simulator_runtime.py`. Game-контент в CI не
 используется, поэтому в gate достижимы загрузка dylib/AppSystem graph,
 `SetShaderAPI`, SDL window и EGL context; `present` в Material System и игра без
-контента недостижимы. Runtime gate M1B-C запускался в Simulator (runs
-`50319061312`, `50354278638`) и не пройден; результаты прогонов и текущий статус
-каждого gate — в `docs/MILESTONE_1B_RENDERER_BRINGUP.md` (раздел «Статусы
-gates»).
+контента недостижимы. Runtime gate M1B-C запускался в Simulator трижды: runs
+`50319061312` и `50354278638` — не пройден (kill при exec, re-exec `main()`);
+run `50378640944` — пройден для launcher-этапа (загрузка dylib и AppSystem graph,
+`SetShaderAPI`, скрытое SDL window, EGL context, ANGLE из bundle), Material
+System `SetMode` и shader device не создавались. Результаты прогонов и текущий
+статус каждого gate — в `docs/MILESTONE_1B_RENDERER_BRINGUP.md` (раздел «Статусы
+gates»). Завершение процесса после `LauncherMain()`, маркеры fatal-путей и
+unattended message box — ADR 0007 (`docs/ADR/0007-ios-process-ends-with-the-launcher.md`).

@@ -1,11 +1,13 @@
 # Milestone 1B — Source Renderer backend bring-up
 
 Дата проверки checkout/upstream: **2026-12-19** (срез: remote commit
-`7afeab08…` плюс исправление re-exec из следующих за ним commit'ов; на дату
-среза оно ещё не проверено прогоном в Simulator).
+`93891c6b…`; исправление re-exec проверено прогоном в Simulator --- run
+`50378640944`, раздел о нём ниже).
 Общий статус: **IN PROGRESS — Renderer Link Gate (M1B-B) пройден для обоих
-target'ов, `hl2` и `cstrike`; Simulator Runtime Gate (M1B-C) запускался и не
-пройден**.
+target'ов, `hl2` и `cstrike`; Simulator Runtime Gate (M1B-C) --- PARTIAL: gate
+`check_simulator_runtime.py` пройден в run `50378640944` для launcher-этапа
+(SDL window, EGL context, ANGLE из bundle, present), shader device Source
+(`SetMode`) не создан; M1B-D/E не начаты**.
 Gate A статического аудита исходников пройден; ANGLE assets прошли проверку на
 macOS; SDL iPhoneOS+Simulator ARM64 static archives и XCFramework собраны. Run
 `50276074837` (push, target `hl2`, commit `c6da05a3…`, macOS 15.8.3, Xcode 16.4,
@@ -17,12 +19,15 @@ Run `50280717009` (`workflow_dispatch`, target `cstrike`, тот же commit) с
 же самое для игрового target'а: 2275 задач (2228 compile, 47 link), 0 ошибок,
 26 файлов, `game-SourceEngine-cstrike.ipa`. Прежний blocker — undefined VScript
 symbols при линковке `libserver.dylib` (run `49007239589`) — закрыт compile-time
-исключениями Portal-кода под `PORTAL2`. Simulator-сборка bundle два раза
-запускалась в iOS Simulator на macOS runner (runs `50319061312`, `50354278638`);
-оба запуска остановились в `launcher_main/main.cpp` — до загрузки
-`liblauncher.dylib`. Material System runtime, launcher runtime, Source
-integration в app и First Source Render не подтверждены, успешная линковка и
-упаковка IPA доказательством работы движка или игры не считаются.
+исключениями Portal-кода под `PORTAL2`. Simulator-сборка bundle три раза
+запускалась в iOS Simulator на macOS runner (runs `50319061312`, `50354278638`,
+`50378640944`): первые два остановились в `launcher_main/main.cpp` — до загрузки
+`liblauncher.dylib`; в третьем процесс дошёл до `LauncherMain()`,
+`CSourceAppSystemGroup::Create()` и стадии `PREINITIALIZATION`, где остановлен на
+отсутствии `gameinfo.txt`, и остался живым (завершён скриптом). Material System
+runtime, главный цикл launcher'а, Source integration в app и First Source Render
+не подтверждены; успешная линковка, упаковка IPA и EGL/ANGLE launcher-этапа
+доказательством работы движка или игры не считаются.
 
 ## Фактическая графическая архитектура
 
@@ -372,16 +377,22 @@ pinned tree (VERIFIED локально):
 `CSDLMgr::Init()` в `appframework/sdlmgr.cpp:659–660` вызывает
 `dlopen("libEGL.framework/libEGL")` и `dlopen("libGLESv2.framework/libGLESv2")` —
 относительный путь со слэшем. dyld разрешает его относительно рабочего каталога
-процесса, а не bundle, а рабочий каталог за время старта меняется трижды:
-resource path bundle (`didFinishLaunchingWithOptions`, vendored SDL
+процесса, а не bundle, а рабочий каталог за время старта меняется дважды: resource
+path bundle (`didFinishLaunchingWithOptions`, vendored SDL
 `SDL_uikitappdelegate.m:415`), затем `Documents` (`IOS_LaunchDialog()`,
-`launcher_main/ios/Launchdiag.m:146`), затем каталог исполняемого файла
-(`LauncherMain()`, `launcher/launcher.cpp:1539`, до
-`steamApplication.Run()`), где и выполняется `CSDLMgr::Init()`. Frameworks нет ни
-в одном из них — `package-ipa.sh` встраивает их в `<bundle>/Frameworks/`. При
-`l_egl == NULL` `_glGetProcAddress` остаётся `NULL` (присваивается только при
-успешно открытой библиотеке, `sdlmgr.cpp:663–666`), а следующие
-`dlsym(l_egl, …)` (`:672–674`) получают NULL-handle. Функции GL не разрешаются:
+`launcher_main/ios/Launchdiag.m:146`). Вызов `_chdir( GetBaseDirectory() )` в
+`LauncherMain()` (`launcher/launcher.cpp:1539`), до `steamApplication.Run()`,
+ничего не меняет: на iOS `GetBaseDirectory()` пуст — `UTIL_ComputeBaseDir()`
+оставляет `g_szBasedir` нулевой длины, потому что `GetExecutableName()` вне
+`WIN32` возвращает `false` (`:277–288`), а `-basedir` не передаётся; `chdir()`
+получает пустой путь. `CSDLMgr::Init()` выполняется с рабочим каталогом
+`Documents`, где frameworks нет — `package-ipa.sh` встраивает их в
+`<bundle>/Frameworks/`. (В ранее опубликованной версии этого раздела назывался
+третий рабочий каталог — каталог исполняемого файла; исправлено 2026-12-19, те же
+факты закреплены в `test_ios_angle_bundle_load.py`.) При `l_egl == NULL`
+`_glGetProcAddress` остаётся `NULL` (присваивается только при успешно открытой
+библиотеке, `sdlmgr.cpp:663–666`), а следующие `dlsym(l_egl, …)` (`:672–674`)
+получают NULL-handle. Функции GL не разрешаются:
 `VoidFnPtrLookup_GlMgr()` для required entry point вызывает `Error("Could not
 find required OpenGL entry point …")` (`:284–288`) в `CreateHiddenGameWindow()`
 — если процесс доходит до этого места (исход `dlsym` с NULL-handle в runtime не
@@ -403,21 +414,33 @@ device-форму `sdlmgr.cpp`). Device-сборка с патчем выпол�
 устранён), ad-hoc подпись валидна (`Signature=adhoc`, `valid on disk`), IPA
 SHA-256
 `57fe98d73b9a983e9d41a95f22d9e162b4b7e9af076a93339b7cce3ffd942198`. Фактический
-исход `dlopen` показывает DIAG-строка патча: в Simulator — по console-логу gate
-(см. «Статусы gates»); на устройстве до реального запуска это LIKELY, а не
-наблюдение.
+исход `dlopen` показывает DIAG-строка патча: в Simulator --- VERIFIED по
+консоли run `50378640944` (`bundle: (loaded from the bundle)` для обоих
+frameworks, раздел о run'е ниже); на устройстве до реального запуска это LIKELY,
+а не наблюдение.
 
 ### Судьба процесса после `Error()` (VERIFIED по исходникам pin'а и vendored SDL)
 
-Lifecycle не ждёт кода возврата, а завершает процесс сам
-(`ci/phase3-ios/simulator_runtime.sh`: ожидание terminal-сообщения →
-grace-интервал → screenshot → `simctl terminate`). Причина — по исходникам:
+Lifecycle не считает код возврата вердиктом: `simulator_runtime.sh` ждёт
+terminal-сообщение, делает screenshot и, если процесс не завершился сам, завершает
+его (`simctl terminate`), записывая в `run.txt`, как закончился процесс; этап
+`exit` gate принимает только завершение сам. Причина — по исходникам:
 
-- `public/filesystem_init.cpp:53` инициализирует режим ошибок
-  `FS_ERRORMODE_VCONFIG`, и launcher его не меняет (`FileSystem_SetErrorMode` в
-  `launcher/launcher.cpp` не вызывается). Поэтому `SetupFileSystemError()`
-  (`:406–428`) пишет текст через `Warning()` (`:413`) и затем вызывает `Error()`
-  (`:422–425`) — при отсутствии `gameinfo.txt` оба сообщения попадают в вывод.
+- Режим ошибок filesystem по умолчанию — `FS_ERRORMODE_VCONFIG`
+  (`public/filesystem_init.cpp:53`), но launcher POSIX его меняет: первый
+  оператор `CSteamApplication::Create()` (`appframework/posixapp.cpp:107`) —
+  `FileSystem_SetErrorMode( FS_ERRORMODE_NONE )`, и он выполняется до `PreInit()`.
+  Поэтому при отсутствии `gameinfo.txt` `SetupFileSystemError()` (`:406–428`)
+  ограничивается `Warning()` (`:413`) и возвратом кода; до `Error()` (`:422–425`)
+  дело не доходит. В ранее опубликованной версии этого раздела утверждалось, что
+  launcher режим не меняет и `Error()` вызывается: это верно для
+  `appframework/WinApp.cpp` (`FS_ERRORMODE_AUTO`), но не для POSIX-пути;
+  исправлено по коду и по консоли run `50378640944` (`Warning` без `Error()`,
+  затем `AppSystem stage=SHUTDOWN`).
+- Остальные пункты относятся к путям, которые действительно вызывают `Error()`
+  (`Error( "Could not find required OpenGL entry point …" )` в
+  `CreateHiddenGameWindow()`, `Error( "Unable to load %s" )` в
+  `CSteamApplication::Create()`) или `Sys_Error()` движка (нет client DLL):
 - `Error()` (`tier0/dbg.cpp:657–663`) → `_SpewMessage(SPEW_ERROR, …)`: сначала
   текст уходит в debug logger (`g_DbgLogger.Write`, `:453`; `engine.log` открыт
   в `PreInit()`, `launcher.cpp:824`), затем в spew-функцию launcher'а
@@ -437,11 +460,19 @@ grace-интервал → screenshot → `simctl terminate`). Причина �
   (`runMode:… beforeDate:[NSDate distantFuture]`) до нажатия кнопки. В
   unattended Simulator нажатия нет, поэтому до `_exit(1)` процесс не доходит.
 
-Итог: terminal-сообщение появляется в stderr и в `engine.log` до того, как
-процесс остановится в диалоге; на screenshot gate ожидается alert «Error!».
-Поэтому вердикт строится по маркерам, а не по exit code. Закреплено тестом
+Итог для путей с `Error()`: terminal-сообщение появляется в stderr и в
+`engine.log` до того, как процесс остановится в диалоге; без обхода message box
+на screenshot gate ожидался бы alert «Error!». Поэтому вердикт строится по
+маркерам, а не по exit code. Закреплено тестом
 `test_error_reaches_stderr_and_the_log_before_a_message_box_holds_the_process`
-(`test_ios_unattended.py`).
+(`test_ios_unattended.py`). К отсутствующему `gameinfo.txt` это не относится:
+там процесс остаётся живым по другой причине --- `LauncherMain()` вернулся, а
+`SDLUIKitDelegate` после `SDL_main` не вызывает `exit` (наблюдено в run
+`50378640944`). Чтобы message box не держал unattended-старт на путях с
+`Error()`/`Sys_Error()`, `patch_ios_unattended.py` теперь при заданном
+`IOS_AUTOSTART_ARGS` возвращает управление из `UIKit_ShowMessageBox()`, а
+lifecycle-старт передаёт `-nomessagebox` для ветки `Sys_Error_Internal()`; в
+Simulator NOT TESTED.
 
 ### Run `50319061312` — kill при exec и подпись Simulator bundle (VERIFIED)
 
@@ -496,7 +527,7 @@ an unknown certificate chain`) → `code signature validation failed.` В том
 прогоне процесс стартовал и дошёл до `main()`, то есть сами по себе эти строки
 не являются причиной остановки и не эквивалентны kill при exec.
 
-### Run `50354278638` — re-exec `main()` в Simulator (VERIFIED) и фикс (NOT TESTED)
+### Run `50354278638` — re-exec `main()` в Simulator (VERIFIED) и его фикс
 
 Dispatch (`workflow_dispatch`, `game=hl2`, `simulator=true`, commit
 `7afeab08…`, run создан 17:53:07 UTC; autostart `-gl_dump_strings`). Сборка,
@@ -550,18 +581,77 @@ UIKit-внутренностей) — UNKNOWN; внешнее поведение
   `50354278638` не проходит этап `boot`; `test_ios_unattended.py` проверяет
   boot-маркеры по пропатченному `main.cpp`; `test_simulator_runtime_workflow.py`
   — порядок патчей в обоих jobs.
-- Локально: 133 теста `ci/phase3-ios` — OK (skipped=1), `bash -n` без ошибок.
-  Unit-тесты в CI не выполняются.
+- Локально на момент commit `7a7a48ee…`: 133 теста `ci/phase3-ios` — OK
+  (skipped=1), `bash -n` без ошибок. Unit-тесты в CI не выполняются.
 
-Статус: реализовано и протестировано локально; в Simulator — **NOT TESTED**
-(нужен dispatch-прогон на commit'е с фиксом). Ожидание после фикса (LIKELY,
-статически): `dlopen("<bundle>/liblauncher.dylib")` проходит — все 29 Mach-O
-Simulator-бандла имеют platform `IOSSIMULATOR` (ANGLE frameworks — `minos 16.0
-sdk 17.5`, остальные — `minos 14.0 sdk 18.5`), 9 зависимостей `@rpath/`
-(`liblauncher.dylib` — 6, `libtogl.dylib` — 2, `libvstdlib.dylib` — 1) и
-зависимость `hl2_launcher` → `SDL2.framework` разрешаются внутри bundle,
-device-бинарников в нём нет; следующий проверяемый маркер — `LauncherMain()
-entered (liblauncher.dylib)`.
+Статус: реализовано, протестировано локально и проверено прогоном — **VERIFIED**
+в Simulator, run `50378640944` (следующий раздел): маркер `re-exec skipped on iOS`
+напечатан, `boot 20/20`. Ожидание, высказанное до прогона (статически LIKELY),
+подтвердилось: `dlopen("<bundle>/liblauncher.dylib")` проходит, `dlsym("LauncherMain")`
+не равен NULL, маркер `LauncherMain() entered (liblauncher.dylib)` напечатан.
+На физическом устройстве — NOT TESTED (signing/provisioning недоступны).
+
+### Run `50378640944` — `LauncherMain()` и EGL/ANGLE launcher-этапа в Simulator (VERIFIED)
+
+Dispatch (`workflow_dispatch`, `game=hl2`, `simulator=true`, commit `93891c6b…`,
+autostart `-gl_dump_strings`; Simulator runtime `iOS-26-2`, `iPhone 17`). Вердикт
+gate: **PASSED** — `bundle PASS platform IOSSIMULATOR minos 14.0 sdk 18.5`,
+`boot PASS 20/20 markers in order`, `angle PASS 34/34 markers in order`,
+`terminal PASS Setup file 'gameinfo.txt' doesn't exist in subdirectory 'hl2'.`,
+`stability PASS crash reports: 0`. Что подтверждено (VERIFIED по консоли,
+`boot_diag.log` через счётчик маркеров gate и `run.txt`):
+
+- фикс re-exec работает: процесс не делает `execve`, маркер `re-exec skipped on
+  iOS` идёт сразу после `--- main() entered`; unattended-старт выполнен
+  (`IOS_LaunchDialog: unattended start, args="-gl_dump_strings"`);
+- `liblauncher.dylib` загружена в реальном процессе, `LauncherMain()` вошёл;
+  `CSourceAppSystemGroup::Create()` загрузил граф AppSystem (в консоли ---
+  `LoadLibrary:` для `engine`, `inputsystem`, `materialsystem`, `datacache`,
+  `studiorender`, `vphysics`, `video_services`, `vguimatsurface`, `vgui2`,
+  `filesystem_stdio`, `shaderapidx9`; `sourcevr.dylib`, `video_quicktime` и
+  `video_bink` не найдены и не являются обязательными), `SetShaderAPI()`
+  вернулся, `PreInit()` вошёл, `DebugLogger initialized`;
+- ANGLE загружен из bundle: `DIAG: IOS: dlopen("libEGL.framework/libEGL") =
+  0x1c8a0 bundle: (loaded from the bundle)`, то же для `libGLESv2` (`0x44e410`);
+- EGL-путь launcher'а в `CSDLMgr::CreateHiddenGameWindow()` (скрытое окно
+  1280×720): `SDL_CreateWindow returned` (не NULL), `eglGetPlatformDisplay`,
+  `eglInitialize`, `eglChooseConfig`, `glGenFramebuffers returned, m_readFBO=1`,
+  три `SDL_GL_SwapWindow` вернулись;
+- GL-строки: `GL_RENDERER="ANGLE (Apple, ANGLE Metal Renderer: Apple iOS
+  simulator GPU, Version 26.2 (Build 23C54))"`, `GL_VERSION="OpenGL ES 3.0.0
+  (ANGLE 2.1.25345 git hash: df9c59dcacff)"`, `GL_VENDOR="Google Inc. (Apple)"`
+  (3.0.0);
+- стадии групп: `[cssource] AppSystem stage=CONNECTION` → `CONNECTION complete`
+  → `PREINITIALIZATION` → `Setup file 'gameinfo.txt' doesn't exist in
+  subdirectory 'hl2'.` → `Check your -game parameter or VCONFIG setting.` →
+  `AppSystem stage=SHUTDOWN`. Это первый выход на требование игрового каталога
+  (`FileSystem_SetupSteamEnvironment()` → `LocateGameInfoFile()`); `Error()` не
+  вызван --- режим ошибок `FS_ERRORMODE_NONE` (см. «Судьба процесса после
+  `Error()`»).
+
+Что этот прогон **не** подтверждает: `InitSystems()` (`Init()` систем) не
+выполнялся, `ModInit()` и Material System `SetMode` не вызывались, shader device
+Source не создан, главный цикл не крутился. Созданные окно, EGL context и
+present принадлежат launcher-этапу (`CSDLMgr`), а не Source Renderer; это не
+M1B-D/E и не First Source Render.
+
+Lifecycle (`run.txt`): data container с `Documents` существовал до старта;
+`launch_started=2026-12-18 20:43:53`; NSLog unattended-старта --- `20:45:23.062`
+(≈90 с между стартом и входом в `IOS_LaunchDialog()`; природа задержки ---
+UNKNOWN); `wait ended after 160s: console output stopped growing for 60
+seconds`; `the process was still running: terminating it`; `console_exit_status=0`
+(статус `simctl` после terminate, не код движка); `copied boot_diag.log (1320
+bytes)`, `copied engine.log (10915 bytes)`; crash reports 0; `launch attempts=1`.
+После `stage=SHUTDOWN` UIKit дважды печатает `Unbalanced calls to begin/end
+appearance transitions for <SDL_uikitviewcontroller: …>` --- причина UNKNOWN.
+Probe подписи повторила результат run'а `50354278638`: `linker` и `adhoc`
+стартуют, `adhoc-entitlements` убивается (`Taskgated Invalid Signature`).
+
+Следующий дефект (VERIFIED этим прогоном): после возврата `LauncherMain()` процесс
+остаётся живым --- `SDLUIKitDelegate` после `SDL_main` не вызывает `exit`. Процесс
+завершён скриптом. Исправление (`ci/phase3-ios/patch_ios_exit_after_launcher.py`)
+и дальнейшая схема --- в `docs/MILESTONE_2_ENGINE_LIFECYCLE.md`; в Simulator NOT
+TESTED.
 
 ## Статусы gates
 
@@ -570,19 +660,19 @@ entered (liblauncher.dylib)`.
 | M1B-A Dependency/source audit | **VERIFIED** | audit tool подтвердил exact upstream и thirdparty SHA, manifests (runs `49007239589`, `50276074837`); runtime claims остаются false |
 | M1B-B0 ANGLE asset integrity | **VERIFIED** | device+Simulator SHA, license, platform, arm64 и Mach-O load commands проверены на macOS в runs `49007239589`, `50276074837` |
 | M1B-B dependency build/link | **VERIFIED для `hl2` и `cstrike`** | run `50276074837` (`hl2`): 2207/2207 задач, 47 целей слинкованы с `-Wl,-undefined,error`, 26 файлов установлены, bundle подписан и упакован в IPA; run `50280717009` (`cstrike`): 2275/2275 задач, те же 47 целей, 0 ошибок, 26 файлов, `game-SourceEngine-cstrike.ipa`. По ADR 0004 gate считается пройденным при линковке обоих target'ов |
-| M1B-C context/device/surface/present | **FAILED — запускался, не пройден** | iOS Simulator: run `50319061312` (commit `64bd169d…`) — kill при exec, подпись с entitlement `get-task-allow`; run `50354278638` (commit `7afeab08…`) — `boot 1/19`, процесс остановлен re-exec `main()` (разделы выше). SDL drawable, EGL/GL context и shader device в runtime не создавались. Исправление re-exec реализовано и протестировано локально, в Simulator — NOT TESTED; на физическом устройстве — BLOCKED (signing/provisioning недоступны) |
-| M1B-D Material System Source integration | **NOT STARTED** | `EngineHost` регистрирует только CVar/filesystem; полный AppSystem graph (`CSourceAppSystemGroup`) в runtime не создавался |
+| M1B-C context/device/surface/present | **PARTIAL — launcher-этап VERIFIED в Simulator, shader device не создан** | iOS Simulator: run `50319061312` (commit `64bd169d…`) — kill при exec, подпись с entitlement `get-task-allow`; run `50354278638` (commit `7afeab08…`) — `boot 1/19`, процесс остановлен re-exec `main()`; run `50378640944` (commit `93891c6b…`, раздел выше) — gate PASSED: `boot 20/20`, `angle 34/34`, скрытое SDL-окно, EGL context и три `SDL_GL_SwapWindow` в `CSDLMgr::CreateHiddenGameWindow()`, ANGLE загружен из bundle (`GL_RENDERER` — ANGLE Metal Renderer). Это контекст launcher-этапа, а не Source Renderer: старт остановлен на отсутствии `gameinfo.txt` до `InitSystems()` и `ModInit()`, Material System `SetMode` и shader device не создавались. На физическом устройстве — BLOCKED (signing/provisioning недоступны) |
+| M1B-D Material System Source integration | **NOT STARTED** | `EngineHost` регистрирует только CVar/filesystem. Полный AppSystem graph (`CSourceAppSystemGroup`) в run `50378640944` создан в реальном процессе: `libmaterialsystem.dylib` и `libshaderapidx9.dylib` загружены, `SetShaderAPI()` вернул, `Connect()` систем выполнен (`AppSystem stage=CONNECTION complete`); `Init()` систем не выполнялся — Material System runtime не инициализирован |
 | M1B-E First Source Render | **NOT VERIFIED** | нет Source render operations/present evidence |
 
 ## Матрица используемых Source interfaces
 
 | Интерфейс/слой | Состояние в upstream | Следующий доказательный gate |
 |---|---|---|
-| `IMaterialSystem`, `IMaterial`, `IMatRenderContext` | реальные интерфейсы и implementation есть | `libmaterialsystem.dylib` слинкован (run `50276074837`); следующий gate — runtime initialization через AppSystem order |
-| `IShaderAPI`, `IShaderDevice`, `IShaderDeviceMgr` | public contracts и `shaderapidx9` implementation есть | `libshaderapidx9.dylib` и `libstdshader_dx9.dylib` слинкованы по `DX_TO_GL_ABSTRACTION` path (run `50276074837`); далее — runtime без unsupported platform calls |
+| `IMaterialSystem`, `IMaterial`, `IMatRenderContext` | реальные интерфейсы и implementation есть | `libmaterialsystem.dylib` слинкован (run `50276074837`) и загружен в реальном процессе (run `50378640944`); следующий gate — `Init()` через AppSystem order, затем `SetMode` |
+| `IShaderAPI`, `IShaderDevice`, `IShaderDeviceMgr` | public contracts и `shaderapidx9` implementation есть | `libshaderapidx9.dylib` и `libstdshader_dx9.dylib` слинкованы по `DX_TO_GL_ABSTRACTION` path (run `50276074837`); `SetShaderAPI("shaderapidx9.dylib")` выполнен (run `50378640944`); далее — `Init()` и `SetMode` без unsupported platform calls |
 | ToGLES `IDirect3D9`/device/resources | implementation в `dxabstract.cpp`, GLM buffer/texture/FBO/program/query units | `libtogl.dylib` слинкован; далее isolated runtime + simulator context, validate required GLES capabilities |
-| `SDL_Window`/UIKit drawable | upstream `sdlmgr.cpp` содержит iOS path | `SDL2.framework` собран и встроен в bundle; integrate без второго event loop, runtime lifecycle не проверен |
-| EGL/ANGLE | upstream `fetch-angle.sh`, tag `chromium-7151_rev1`, kivy `angle-builder` release asset | device SHA-256 `d2f50d8a0e1678a121bd76dcef42de1b7c2dd7c91cf18736345790d28ce13564`; Simulator SHA-256 `dc9ea8ca2d2db99d374085bc30895f421553f75dbfe98cb0eb518b562320d29b`; archive LICENSE inspected | both downloaded archive hashes match release digests; frameworks require iOS 16.0 while upstream target is 12.0; Mach-O inspected on macOS; runtime await |
+| `SDL_Window`/UIKit drawable | upstream `sdlmgr.cpp` содержит iOS path | `SDL2.framework` собран и встроен в bundle; скрытое окно `CSDLMgr::CreateHiddenGameWindow()` создано в Simulator run `50378640944`; игровое окно (`CreateGameWindow`) и lifecycle после возврата `SDL_main` не проверены |
+| EGL/ANGLE | upstream `fetch-angle.sh`, tag `chromium-7151_rev1`, kivy `angle-builder` release asset | device SHA-256 `d2f50d8a0e1678a121bd76dcef42de1b7c2dd7c91cf18736345790d28ce13564`; Simulator SHA-256 `dc9ea8ca2d2db99d374085bc30895f421553f75dbfe98cb0eb518b562320d29b`; archive LICENSE inspected | both downloaded archive hashes match release digests; frameworks require iOS 16.0 while upstream target is 12.0; Mach-O inspected on macOS; в Simulator загружены из bundle в run `50378640944` (`dlopen` — `loaded from the bundle`, `GL_VERSION="OpenGL ES 3.0.0 (ANGLE 2.1.25345 git hash: df9c59dcacff)"`); на устройстве — NOT TESTED |
 | Source draw/frame/present | есть render context и `ShowPixels`/swap path в upstream | зарегистрировать полный Source graphics AppSystem graph и доказать Source-owned draw/present |
 
 Временные заглушки renderer API не создавались и не допускаются в Source First
@@ -590,13 +680,15 @@ Render gate.
 
 ## Ограничения и blockers
 
-1. Runtime не пройден: Simulator-сборка bundle два раза запускалась в iOS
-   Simulator (runs `50319061312`, `50354278638`) и оба раза останавливалась в
-   `launcher_main/main.cpp` — до загрузки `liblauncher.dylib`; на физическом
-   устройстве bundle не запускался (signing/provisioning недоступны —
-   BLOCKED). Не подтверждены загрузка dylib в реальном процессе (статически граф
-   `@rpath` замкнут), загрузка ANGLE frameworks (minimum iOS 16.0 при deployment
-   target движка 12.0), создание SDL drawable/EGL context и работа ToGLES. Runs
+1. Runtime пройден частично и только в Simulator: bundle запускался трижды
+   (runs `50319061312`, `50354278638`, `50378640944`); первые два запуска
+   остановились в `launcher_main/main.cpp` — до загрузки `liblauncher.dylib`; в
+   третьем dylib движка и ANGLE frameworks загружены в реальном процессе,
+   созданы скрытое SDL-окно и EGL context launcher-этапа. Не подтверждены:
+   Material System `SetMode` и shader device, работа ToGLES device, кадровый
+   цикл, завершение процесса после `LauncherMain()` (в run `50378640944` процесс
+   остался живым и завершён скриптом). На физическом устройстве bundle не
+   запускался (signing/provisioning недоступны — BLOCKED). Runs
    `49010561780`/`49010562107` (SHA `3ede954c…`) не стартовали из-за billing — это
    не compile/link результат; с 18.12.2026 macOS runners снова выполняются.
 2. Автоматический запуск реализован патчами только для job `simulator-runtime`;
@@ -632,10 +724,15 @@ Render gate.
    `launcher_main/main.cpp`) выполняется на главном потоке внутри
    `UIKit`-приложения (`SDL_uikitappdelegate.m:341–361, 421–422`), после
    возврата `SDL_main` процесс остаётся в run loop (`exit` закомментирован,
-   `:360`). Остаётся runtime-вопрос: удерживает ли alert `Error()`
-   (`UIAlertController` во вложенном run loop,
+   `:360`). Наблюдено в run `50378640944`: после `AppSystem stage=SHUTDOWN`
+   процесс жил, пока его не завершил `simctl terminate`. Закрыто
+   `ci/phase3-ios/patch_ios_exit_after_launcher.py` (в Simulator NOT TESTED;
+   разбор — в `docs/MILESTONE_2_ENGINE_LIFECYCLE.md`). Открытый runtime-вопрос:
+   удерживает ли alert `Error()` (`UIAlertController` во вложенном run loop,
    `SDL_uikitmessagebox.m:39–53`) главный поток в headless Simulator так же,
-   как на устройстве; ответ даёт screenshot gate.
+   как на устройстве. На unattended-старте message box SDL пропускается
+   (`patch_ios_unattended.py` при заданном `IOS_AUTOSTART_ARGS`) — в Simulator
+   NOT TESTED.
 
 ## Следующий технический этап
 
@@ -647,17 +744,22 @@ Render gate.
 2. Simulator runtime gate (M1B-C): Simulator-сборки зависимостей и
    `SDL2.framework`, ANGLE Simulator frameworks, `./waf configure --ios
    --simulator --togles --angle` и unattended-запуск без диалога реализованы и
-   выполнены в runs `50319061312`, `50354278638`; `boot_diag.log`, unified logs,
-   screenshot и crash reports собираются через `simctl`. Закрытые дефекты
-   запуска: подпись Simulator bundle без entitlements (`7afeab08…`), re-exec
-   `main()` (исправление реализовано, в Simulator NOT TESTED).
-   Порядок ранней инициализации (pinned `launcher/launcher.cpp`):
-   `CSourceAppSystemGroup::Create()` загружает все AppSystem-dylib и вызывает
-   `SetShaderAPI("shaderapidx9.dylib")` ещё до того, как нужен game-контент, и
-   пишет маркер в `Documents/boot_diag.log` на каждом шаге; `PreInit()` первым
-   требует `gameinfo.txt` (`VALVE_GAME_PATH` = Documents). То есть загрузка
-   полного AppSystem graph проверяется в CI без Valve-контента, а Material
-   System `SetMode`/shader device — только после игрового каталога.
+   выполнены в runs `50319061312`, `50354278638`, `50378640944`; `boot_diag.log`,
+   unified logs, screenshot и crash reports собираются через `simctl`. Закрытые
+   дефекты запуска, каждый проверен следующим прогоном: подпись Simulator bundle
+   без entitlements (`7afeab08…`; run `50354278638` дошёл до `main()`), re-exec
+   `main()` (`7a7a48ee…`; run `50378640944` дошёл до `LauncherMain()`).
+   Порядок ранней инициализации (pinned `launcher/launcher.cpp`), VERIFIED в run
+   `50378640944` до `PreInit()`: `CSourceAppSystemGroup::Create()` загружает все
+   AppSystem-dylib и вызывает `SetShaderAPI("shaderapidx9.dylib")` ещё до того,
+   как нужен game-контент, и пишет маркер в `Documents/boot_diag.log` на каждом
+   шаге; `PreInit()` первым требует `gameinfo.txt` (рабочий каталог ---
+   `Documents`). То есть загрузка полного AppSystem graph проверяется в CI без
+   Valve-контента, а Material System `SetMode`/shader device — только после
+   игрового каталога. Дальше — второй старт job'а `simulator-runtime` с fixture
+   `ci/phase3-ios/fixtures/hl2/gameinfo.txt` и gate `--profile lifecycle`: в
+   Simulator NOT TESTED; план и статусы --- в
+   `docs/MILESTONE_2_ENGINE_LIFECYCLE.md`.
 3. Только после реального создания graphics context/device/present с логами
    backend/API/renderer подключать Source AppSystems к существующему EngineHost.
    Source first frame остаётся отдельным gate и потребует Source-owned render
