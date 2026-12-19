@@ -3,6 +3,8 @@ name: iOS ARM64 Tier1 build
 on:
   workflow_dispatch:
   push:
+    branches-ignore:
+      - 'ci/cstrike-encrypted-20261219-185056'
     paths:
       - ".github/workflows/ios-arm64-build.yml"
       - "ci/ios-arm64-proof/**"

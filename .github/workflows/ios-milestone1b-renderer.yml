@@ -3,6 +3,14 @@ name: iOS Milestone 1B renderer dependency and engine build
 on:
   workflow_dispatch:
     inputs:
+      d3d9metal:
+        description: Build CS:S for iPhoneOS ARM64 with D3D9Metal
+        type: boolean
+        default: false
+      ipa_recipient:
+        description: Base64 public certificate for encrypted test IPA delivery
+        type: string
+        required: false
       game:
         description: >-
           Game target passed to package-ipa.sh as GAME (waf --build-games).
@@ -22,10 +30,6 @@ on:
           they add about 40 minutes and a second macOS job.
         type: boolean
         default: false
-  push:
-    paths:
-      - ".github/workflows/ios-milestone1b-renderer.yml"
-      - "ci/phase3-ios/**"
 
 # Documentation changes cannot change the build result, so they do not trigger this
 # macOS job. The group is shared with ios-phase3-bootstrap.yml: a push that triggers
@@ -41,6 +45,7 @@ permissions:
 
 jobs:
   renderer-build:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.d3d9metal }}
     runs-on: macos-15
     timeout-minutes: 300
     steps:
@@ -217,6 +222,78 @@ jobs:
           path: build/phase3
           if-no-files-found: warn
           retention-days: 30
+
+  cstrike-d3d9metal:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.d3d9metal && !inputs.simulator }}
+    runs-on: macos-15
+    timeout-minutes: 300
+    steps:
+      - name: Checkout pinned project tree
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          archive="$RUNNER_TEMP/cssource-ios.tar.gz"
+          curl --fail --retry 3 --location \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output "$archive"
+          tar --extract --gzip --file "$archive" \
+            --strip-components=1 --directory "$GITHUB_WORKSPACE"
+
+      - name: Build CS:S for iPhoneOS ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/cstrike-engine"
+          mtld3d="$RUNNER_TEMP/cstrike-mtld3d"
+          run="$RUNNER_TEMP/cstrike-device"
+          git clone --no-checkout https://github.com/IHateNumber3/source-engine-ios-render-build.git "$engine"
+          git -C "$engine" checkout --detach efda7d36c57215bcb0f1e676341e77c448b91a90
+          git -C "$engine" submodule update --init --depth 1
+          git clone --no-checkout https://github.com/kanapitsas/mtld3d.git "$mtld3d"
+          git -C "$mtld3d" checkout --detach 101f37d3d45c760e95e20176f758b9d309c23885
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+          bash ci/phase3-ios/build_cstrike_device.sh "$engine" "$mtld3d" "$run"
+
+      - name: Upload device build diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cstrike-d3d9metal-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cstrike-device/logs/*.txt
+            ${{ runner.temp }}/cstrike-device/manifest.txt
+            ${{ runner.temp }}/cstrike-device/SHA256SUMS.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Encrypt the test IPA for delivery
+        if: ${{ success() && inputs.ipa_recipient != '' }}
+        shell: bash
+        env:
+          IPA_RECIPIENT: ${{ inputs.ipa_recipient }}
+        run: |
+          set -euo pipefail
+          umask 077
+          run="$RUNNER_TEMP/cstrike-device"
+          openssl3="$(brew --prefix openssl@3)/bin/openssl"
+          test -x "$openssl3"
+          python3 -c 'import base64, os, sys; sys.stdout.buffer.write(base64.b64decode(os.environ["IPA_RECIPIENT"], validate=True))' > "$run/recipient.pem"
+          "$openssl3" x509 -in "$run/recipient.pem" -noout -checkend 0
+          "$openssl3" cms -encrypt -binary -aes-256-gcm -outform DER -in "$run/game-SourceEngine-cstrike.ipa" -out "$run/game-SourceEngine-cstrike.ipa.cms" "$run/recipient.pem"
+          test -s "$run/game-SourceEngine-cstrike.ipa.cms"
+
+      - name: Retain encrypted device IPA
+        if: ${{ success() && inputs.ipa_recipient != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cstrike-d3d9metal-encrypted-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cstrike-device/game-SourceEngine-cstrike.ipa.cms
+          if-no-files-found: error
+          retention-days: 1
 
   # Runtime gates (opt-in, workflow_dispatch with simulator=true). The engine is built a
   # second time, for the iOS Simulator, from the same pinned sources and the same patch
