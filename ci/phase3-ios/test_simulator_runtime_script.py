@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,10 +37,22 @@ import check_simulator_runtime
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "simulator_runtime.sh"
 FIXTURE = HERE / "fixtures" / "hl2" / "gameinfo.txt"
-# The scratch directory of the session when it is named, the temporary directory
-# otherwise (the test files have to be reachable from WSL on Windows). Resolved, so
-# that it compares with the paths mkdtemp() returns: gettempdir() can hold a short name.
-TEMP_ROOT = Path(os.environ.get("CSSOURCE_TEST_TMP") or (Path(tempfile.gettempdir()) / "opencode")).resolve()
+# Where the behavioural tests put their files: the directory CSSOURCE_TEST_TMP names, else
+# the session's directory under the temporary directory when it exists, else the temporary
+# directory itself. A CI runner and any other checkout have no "opencode" directory, and
+# mkdtemp() does not create its parent (the first Linux run of this module failed there).
+# Resolved, so that the result compares with the paths mkdtemp() returns: gettempdir() can
+# hold a short name. On Windows the files have to be reachable from WSL, where the
+# behavioural tests run bash.
+def scratch_root(environ: Mapping[str, str], temporary: Path) -> Path:
+    named = environ.get("CSSOURCE_TEST_TMP")
+    if named:
+        return Path(named).resolve()
+    session = temporary.resolve() / "opencode"
+    return session if session.is_dir() else temporary.resolve()
+
+
+TEMP_ROOT = scratch_root(os.environ, Path(tempfile.gettempdir()))
 BUNDLE_ID = "com.v0idx9.sourceengine.test"
 UDID = "00000000-0000-0000-0000-000000000001"
 LIFECYCLE_ARGS = "-gl_dump_strings -nomessagebox -nominidumps -profile"
@@ -428,6 +441,34 @@ class SimulatorRuntimeScriptTest(unittest.TestCase):
                 self.assertEqual(files.xcrun_calls().count(f"simctl launch --console {UDID} {BUNDLE_ID}"), 1)
                 self.assertEqual(files.evidence_text("console.txt").count("fake engine: console output of the start"), 1)
                 self.assertEqual(files.xcrun_calls().count(f"simctl shutdown {UDID}"), 1)
+
+
+class ScratchRootTest(unittest.TestCase):
+    """Where the files of the behavioural tests go, on every platform bash runs them."""
+
+    def test_a_named_directory_wins(self) -> None:
+        with tempfile.TemporaryDirectory() as area:
+            named = Path(area) / "named"
+            self.assertEqual(scratch_root({"CSSOURCE_TEST_TMP": str(named)}, Path(area) / "no-temporary"), named.resolve())
+
+    def test_the_session_directory_is_used_when_it_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as area:
+            temporary = Path(area) / "temporary"
+            session = temporary / "opencode"
+            session.mkdir(parents=True)
+            self.assertEqual(scratch_root({}, temporary), session.resolve())
+
+    def test_without_the_session_directory_it_is_the_temporary_directory(self) -> None:
+        # A CI runner: mkdtemp() would fail in an "opencode" directory that does not exist.
+        with tempfile.TemporaryDirectory() as area:
+            temporary = Path(area) / "temporary"
+            temporary.mkdir()
+            self.assertEqual(scratch_root({}, temporary), temporary.resolve())
+            self.assertFalse((temporary / "opencode").exists())
+
+    def test_the_scratch_root_of_this_run_exists(self) -> None:
+        self.assertTrue(TEMP_ROOT.is_dir())
+        self.assertEqual(TEMP_ROOT, scratch_root(os.environ, Path(tempfile.gettempdir())))
 
 
 if __name__ == "__main__":
