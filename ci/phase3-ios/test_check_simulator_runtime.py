@@ -69,17 +69,70 @@ assert BOOT_LINES[NULL_HANDLE] == "dlopen() returned 0x104808400, dlerror=(none)
 RUN_RETURN_LINE = "steamApplication.Run() returned -1"
 LAUNCHER_RETURN_LINE = "launchermain() returned 0 -- ending the process"
 EXIT_LINES = (RUN_RETURN_LINE, LAUNCHER_RETURN_LINE)
-# The text of a fatal end as Sys_Error_Internal() writes it (patch_ios_fatal_error_markers.py).
+# How the lifecycle start of run 50409997806 ended: Error() in
+# CVideoMode_Common::SetupStartupGraphic() behind the game window, written by the spew hook
+# of the launcher (patch_ios_fatal_error_markers.py). No return follows it.
+BACKGROUND_IMAGE = "Can't find background image 'materials/console/background01_widescreen.vtf'"
+ERROR_LINE = "Error() ends the process: " + BACKGROUND_IMAGE
+# A fatal end of another path, as Sys_Error_Internal() writes it.
 CLIENT_ERROR = "Could not load library client. Try restarting. If that doesn't work, verify the cache."
 SYS_ERROR_LINE = "Sys_Error: " + CLIENT_ERROR
 
 UNATTENDED_LINE = 0
-VIDEO_TARGET_LINES = (2, 3)  # fprintf(stderr) and Msg() both write it
-FRAMEWORK_LINES = (4, 5)
+# What SetupFileSystemError() warns when the game directory holds no gameinfo.txt: one Warning()
+# of two lines (public/filesystem_init.cpp).
+GAMEINFO_LINES = (
+    "Setup file 'gameinfo.txt' doesn't exist in subdirectory 'hl2'.",
+    "Check your -game parameter or VCONFIG setting.",
+)
+APP = "/Users/runner/Library/Developer/CoreSimulator/Devices/FC67E6B0/data/Containers/Bundle/Application/E6EBC74B/SourceEngine.app"
 
-CONSOLE_LINES = (
+
+def stage_line(name: str) -> str:
+    """What apply_phase3_patches.py prints at a transition of CAppSystemGroup."""
+    return "[cssource] AppSystem stage=" + name
+
+
+# The transitions of CAppSystemGroup::OnStartup(), in the order the patched file prints them.
+GROUP_STARTUP = (
+    "CREATION",
+    "CONNECTION",
+    "CONNECTION complete",
+    "PREINITIALIZATION",
+    "PREINITIALIZATION complete",
+    "INITIALIZATION",
+    "INITIALIZATION complete",
+)
+GROUP_STARTUP_LINES = tuple(stage_line(name) for name in GROUP_STARTUP)
+SHUTDOWN_LINE = stage_line("SHUTDOWN")
+# AddSystems() of the inner group: the modules it loads, in the order of run 50409997806.
+MODULE_LINES = (
+    "LoadLibrary: pModule: engine.dylib, path: " + APP + "/libengine.dylib",
+    "LoadLibrary: pModule: inputsystem.dylib, path: " + APP + "/libinputsystem.dylib",
+    "LoadLibrary: pModule: materialsystem.dylib, path: " + APP + "/libmaterialsystem.dylib",
+    "LoadLibrary: pModule: datacache.dylib, path: " + APP + "/libdatacache.dylib",
+    "LoadLibrary: pModule: studiorender.dylib, path: " + APP + "/libstudiorender.dylib",
+    "LoadLibrary: pModule: vphysics.dylib, path: " + APP + "/libvphysics.dylib",
+    "LoadLibrary: pModule: video_services.dylib, path: " + APP + "/libvideo_services.dylib",
+    "LoadLibrary: pModule: vguimatsurface.dylib, path: " + APP + "/libvguimatsurface.dylib",
+    "LoadLibrary: pModule: vgui2.dylib, path: " + APP + "/libvgui2.dylib",
+    "Can't find module - sourcevr.dylib",
+    "AppFramework : Unable to load module sourcevr.dylib!",
+    "LoadLibrary: path: " + APP + "/libfilesystem_stdio.dylib",
+    "LoadLibrary: pModule: shaderapidx9.dylib, path: " + APP + "/libshaderapidx9.dylib",
+)
+# Connect() of the inner group: the video services the iOS bundle does not carry.
+MISSING_VIDEO_LINES = ("Can't find module - video_quicktime", "Can't find module - video_bink")
+# Both starts of run 50409997806 up to PREINITIALIZATION of the inner group: the unattended
+# start; the outer group (CSteamApplication) through its seven stages; then the inner group
+# (CSourceAppSystemGroup) from CREATION, where CSDLMgr() and CreateHiddenGameWindow() set up
+# ANGLE/EGL, through AddSystems(), to PREINITIALIZATION. The SDL version is printed before
+# the launcher installs its spew hook: stdout, which may arrive late.
+START_LINES = (
     '2026-12-18 12:00:01.000 hl2_launcher[501:2000] IOS_LaunchDialog: unattended start, args="-dev 2 -log -gl_dump_strings"',
     "SDL version: 2.0.17 rev: SDL-2.0.17-hg-13578:nomallocasync:nomali",
+    *GROUP_STARTUP_LINES,
+    stage_line("CREATION"),
     "SDL video target is 'uikit'",
     "SDL video target is 'uikit'",
     'DIAG: IOS: dlopen("libEGL.framework/libEGL") = 0x11b0f3c00 bundle: (loaded from the bundle)',
@@ -119,23 +172,67 @@ CONSOLE_LINES = (
     "DIAG: about to call SDL_GL_SwapWindow #3",
     "DIAG: SDL_GL_SwapWindow #3 returned",
     "DIAG: CreateHiddenGameWindow about to return true",
-    "Setup file 'gameinfo.txt' doesn't exist in subdirectory 'hl2'.",
-    "Check your -game parameter or VCONFIG setting.",
+    *MODULE_LINES,
+    stage_line("CONNECTION"),
+    *MISSING_VIDEO_LINES,
+    stage_line("CONNECTION complete"),
+    stage_line("PREINITIALIZATION"),
 )
+# The content-free start: PreInit() of the inner group fails at gameinfo.txt, so its Run()
+# returns without OnShutdown(); the one SHUTDOWN is the outer group's.
+CONSOLE_LINES = (*START_LINES, *GAMEINFO_LINES, SHUTDOWN_LINE)
 # Indexes into CONSOLE_LINES of the lines other tests single out; index() fails when a line is edited away.
 GL_ENTRY_POINTS_RETURNED = CONSOLE_LINES.index("DIAG: GetOpenGLEntryPoints returned 0x600001e00000")
 GL_STRING_LINES = tuple(CONSOLE_LINES.index(line) for line in CONSOLE_LINES if line.startswith(("GL_RENDERER: ", "GL_VENDOR: ", "GL_VERSION: ")))
 GL_GEN_FRAMEBUFFERS = CONSOLE_LINES.index("DIAG: about to call glGenFramebuffers")
-# The console of the lifecycle start: the same renderer start, then no gameinfo.txt complaint
-# but the base directory FileSystem_LoadSearchPaths() reports through Msg() behind the
-# gameinfo.txt of the fixture, and the startup stages apply_phase3_patches.py prints.
-BASE_DIR_LINE = "filesystem BaseDir: /Users/runner/Library/Developer/CoreSimulator/Devices/FC67E6B0/data/Containers/Data/Application/E6EBC74B/Documents"
-APP_SYSTEM_LINES = (
-    "[cssource] AppSystem stage=PREINITIALIZATION complete",
-    "[cssource] AppSystem stage=INITIALIZATION",
+# Written twice: by fprintf(stderr) and by Msg() (appframework/sdlmgr.cpp).
+VIDEO_TARGET_LINES = tuple(index for index, line in enumerate(CONSOLE_LINES) if line == "SDL video target is 'uikit'")
+FRAMEWORK_LINES = tuple(index for index, line in enumerate(CONSOLE_LINES) if line.startswith('DIAG: IOS: dlopen("'))
+# The console of the lifecycle start of run 50409997806, reduced: the same start, but the
+# gameinfo.txt of the fixture lets PreInit() go on, and CEngineAPI::SetStartupInfo() at its end
+# loads the search paths (COM_InitFilesystem(), engine/common.cpp) and reports the base
+# directory (Msg() of FileSystem_LoadSearchPaths(), public/filesystem_init.cpp) between
+# PREINITIALIZATION and PREINITIALIZATION complete of the inner group. Behind the seven
+# stages of both groups Main() takes the engine to the game window, where SetMode() ends the
+# process in Error() at the first Valve content requirement behind the device
+# (engine/sys_getmodes.cpp). The lines between are left out, except those of that end.
+LIFECYCLE_UNATTENDED_LINE = (
+    '2026-12-19 00:02:20.735 hl2_launcher[51526:167044] IOS_LaunchDialog: unattended start, '
+    'args="-gl_dump_strings -nomessagebox -nominidumps -profile"'
 )
-LIFECYCLE_CONSOLE_LINES = (*CONSOLE_LINES[:-2], BASE_DIR_LINE, *APP_SYSTEM_LINES)
-assert CONSOLE_LINES[-2].startswith("Setup file 'gameinfo.txt'")
+BASE_DIR_LINE = "filesystem BaseDir: /Users/runner/Library/Developer/CoreSimulator/Devices/FC67E6B0/data/Containers/Data/Application/E6EBC74B/Documents"
+GAME_WINDOW_LINE = "DIAG: CSDLMgr::CreateGameWindow(0x0) entered"
+DEVICE_LINE = (
+    "IDirect3DDevice9::Create: BackBufWidth: 1311, BackBufHeight: 603, D3DFMT: 3, BackBufCount: 1, "
+    "MultisampleType: 0, MultisampleQuality: 0"
+)
+LIFECYCLE_END_LINES = (
+    "Requested non-existent write path MOD!",
+    "Requested non-existent write path MOD!",
+    "Requested non-existent write path MOD!",
+    stage_line("INITIALIZATION complete"),
+    GAME_WINDOW_LINE,
+    DEVICE_LINE,
+    "GL sampler object usage: DISABLED",
+    "",
+    " ##### CTexture::LoadTextureBitsFromFile couldn't find materials/debug/debugluxelsnoalpha.vtf",
+    "",
+    " ##### CTexture::LoadTextureBitsFromFile couldn't find materials/dev/identitylightwarp.vtf",
+    "",
+    " ##### CTexture::LoadTextureBitsFromFile couldn't find materials/engine/normalizedrandomdirections2d.vtf",
+    BACKGROUND_IMAGE,
+)
+LIFECYCLE_CONSOLE_LINES = (
+    LIFECYCLE_UNATTENDED_LINE,
+    *START_LINES[1:],
+    BASE_DIR_LINE,
+    stage_line("PREINITIALIZATION complete"),
+    stage_line("INITIALIZATION"),
+    *LIFECYCLE_END_LINES,
+)
+assert START_LINES[-1] == stage_line("PREINITIALIZATION")
+assert CONSOLE_LINES[-len(GAMEINFO_LINES) - 1] == GAMEINFO_LINES[0] and CONSOLE_LINES[-1] == SHUTDOWN_LINE
+assert LIFECYCLE_CONSOLE_LINES[-1] == BACKGROUND_IMAGE and SHUTDOWN_LINE not in LIFECYCLE_CONSOLE_LINES
 
 SYSTEM_LOG = (
     "2026-12-18 12:00:00.500 Df hl2_launcher[501:2000] IOS_GetDocsDir: /data/Containers/Data/Application/2/Documents\n"
@@ -232,8 +329,8 @@ def boot_text() -> str:
 
 
 def lifecycle_boot_text() -> str:
-    """boot_diag.log of a lifecycle start the client library ended (no return: _exit)."""
-    return "\n".join(BOOT_LINES + (SYS_ERROR_LINE,)) + "\n"
+    """boot_diag.log of the lifecycle start of run 50409997806: Error() ended it (no return: _exit)."""
+    return "\n".join(BOOT_LINES + (ERROR_LINE,)) + "\n"
 
 
 def lifecycle_console_text() -> str:
@@ -283,7 +380,7 @@ def evaluate(
 
 
 def lifecycle(boot: str | None = None, console: str | None = None, run_record: str | None = None, **arguments) -> dict:
-    """The lifecycle profile for a start whose fatal error was the client library."""
+    """The lifecycle profile for the start of run 50409997806: ended by Error() at the missing background image."""
     return evaluate(
         boot=lifecycle_boot_text() if boot is None else boot,
         console=lifecycle_console_text() if console is None else console,
@@ -332,7 +429,7 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         report = evaluate()
         self.assertTrue(report["passed"])
         self.assertEqual(report["profile"], gate.CONTENT_FREE)
-        self.assertEqual(report["stages"], ["bundle", "boot", "angle", "terminal", "exit", "stability"])
+        self.assertEqual(report["stages"], ["bundle", "boot", "angle", "order", "terminal", "exit", "stability"])
         for stage in gate.PROFILES[gate.CONTENT_FREE]:
             self.assertTrue(report[stage]["passed"], stage)
         self.assertEqual(report["bundle"]["platform"], "IOSSIMULATOR")
@@ -354,15 +451,37 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         )
         self.assertEqual(report["run"]["wait"], "wait ended after 20s: the process ended")
         self.assertEqual(report["run"]["autostart_args"], "-gl_dump_strings")
-        self.assertEqual(report["app_system_stages"], [])
+        # Every stage line of the console once, in the order of its first appearance: the
+        # inner group repeats the names of the outer one.
+        self.assertEqual(report["app_system_stages"], list(GROUP_STARTUP_LINES + (SHUTDOWN_LINE,)))
         self.assertEqual(report["timestamped_log"], [])
         text = gate.format_report(report)
         self.assertIn("Simulator runtime gate: PASSED\n", text)
         self.assertIn("  exit        PASS  the process ended by itself: LauncherMain() returned 0 after steamApplication.Run() returned -1\n", text)
         self.assertIn("  run:\n      wait ended after 20s: the process ended (console exit status 0)\n      autostart args: -gl_dump_strings\n", text)
-        self.assertIn("  app system stages:\n      (none)\n", text)
+        self.assertIn("  app system stages:\n" + "".join("      " + line + "\n" for line in GROUP_STARTUP_LINES + (SHUTDOWN_LINE,)), text)
         self.assertIn("  timestamped log:\n      (none)\n", text)
         self.assertNotIn("fatal text:", text)
+        # The content-free start: the seven stages of the outer group, four of the inner one,
+        # the complaint about gameinfo.txt, and the one SHUTDOWN (the outer group's).
+        order = report["order"]
+        self.assertTrue(order["passed"])
+        self.assertEqual(order["expected"], list(GROUP_STARTUP + GROUP_STARTUP[:4] + ("gameinfo.txt missing", "SHUTDOWN")))
+        self.assertEqual(order["expected"], list(gate.GROUP_STARTUP + gate.GROUP_STARTUP[:4] + (gate.GAMEINFO_MISSING, gate.SHUTDOWN)))
+        self.assertEqual([event["event"] for event in order["events"]], order["expected"])
+        self.assertEqual(
+            [event["line"] for event in order["events"]],
+            [*GROUP_STARTUP_LINES, *(stage_line(name) for name in GROUP_STARTUP[:4]), GAMEINFO_LINES[0], SHUTDOWN_LINE],
+        )
+        self.assertIsNone(order["first_difference"])
+        self.assertNotIn("device", order)
+        self.assertIn(
+            "  order       PASS  13 events in order: "
+            + ", ".join([*GROUP_STARTUP, *GROUP_STARTUP[:4], "gameinfo.txt missing", "SHUTDOWN"])
+            + "\n",
+            text,
+        )
+        self.assertNotIn("      console:\n", text)
 
     def test_pointer_values_followed_by_more_text_are_read(self) -> None:
         self.assertEqual(gate.check_value("pointer", "0x104808400, dlerror=(none)"), (True, "0x104808400"))
@@ -394,7 +513,7 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         self.assertEqual(failing_markers(report["boot"]), [gate.SKIP_REEXEC])
         # The start behind the call came back: only the boot stage fails.
         self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["boot"])
-        for stage in ("bundle", "angle", "terminal", "exit", "stability"):
+        for stage in ("bundle", "angle", "order", "terminal", "exit", "stability"):
             self.assertTrue(report[stage]["passed"], stage)
         # Without the line of the call the missing marker alone fails the stage.
         silent = "\n".join(line for line in reexec.splitlines() if line != REEXEC_CALL_LINE) + "\n"
@@ -417,7 +536,7 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         self.assertEqual(failing_markers(report["boot"])[0], "re-exec skipped on iOS")
         self.assertEqual(report["inputs"]["boot_run_lines"], 2)
         self.assertTrue(report["boot"]["markers"][0]["ok"])
-        for stage in ("bundle", "angle", "terminal", "stability"):
+        for stage in ("bundle", "angle", "order", "terminal", "stability"):
             self.assertTrue(report[stage]["passed"], stage)
         # The log names no end of the process, so the exit stage has nothing to read either.
         self.assertFalse(report["exit"]["passed"])
@@ -603,6 +722,11 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 self.assertFalse(report["passed"])
                 self.assertFalse(report["angle"]["passed"])
                 self.assertEqual(failing_markers(report["angle"])[0], "DIAG: about to call glGenFramebuffers")
+                # The console ends behind the renderer start: the order stage names the first
+                # event the process never reached.
+                self.assertFalse(report["order"]["passed"])
+                self.assertEqual(report["order"]["first_difference"], {"position": 9, "expected": "CONNECTION", "found": None})
+                self.assertIn("  order       FAIL  event 9: expected CONNECTION, found nothing more\n      console:\n", gate.format_report(report))
                 self.assertFalse(report["terminal"]["passed"])
                 self.assertTrue(report["stability"]["passed"])
                 self.assertIn(message, report["stability"]["loader_errors"])
@@ -867,7 +991,10 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
     def test_process_killed_at_exec_is_a_failed_boot_and_a_crash(self) -> None:
         report = killed_at_exec()
         self.assertFalse(report["passed"])
-        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["boot", "angle", "terminal", "exit", "stability"])
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["boot", "angle", "order", "terminal", "exit", "stability"])
+        # The console holds no stage and no event of the start either.
+        self.assertEqual(report["order"]["events"], [])
+        self.assertEqual(report["order"]["first_difference"], {"position": 1, "expected": "CREATION", "found": None})
         # Nothing of a start exists: every boot marker is missing, the process never reached main().
         self.assertEqual(failing_markers(report["boot"]), [marker for marker, _ in gate.BOOT_MARKERS])
         self.assertEqual(report["inputs"]["boot_run_lines"], 0)
@@ -890,8 +1017,9 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
         # process stopped, for the boot log and for the console.
         self.assertNotIn("MISSING/BAD", text)
         self.assertTrue(boot_section.endswith("boot_diag.log was not collected: no marker of this start exists"), boot_section)
-        angle_section = text.split("\n  angle", 1)[1].split("\n  terminal", 1)[0]
+        angle_section = text.split("\n  angle", 1)[1].split("\n  order", 1)[0]
         self.assertTrue(angle_section.endswith("      unattended start: NOT FOUND\n      the console holds no marker of the engine: the process never reached CSDLMgr::Init()"), angle_section)
+        self.assertIn("  order       FAIL  event 1: expected CREATION, found nothing more\n      console:\n      (no AppSystem stage and no event of this start)\n", text)
         self.assertIn(f"  {'stability':<11} FAIL  crash reports: 1\n", text)
         self.assertIn("      " + CRASH_PATH + "; EXC_CRASH SIGKILL (Code Signature Invalid); termination CODESIGNING code 1 Taskgated Invalid Signature; codeSigningFlags 0x1000000 (CS_KILLED)\n", text)
         self.assertIn("      killed by the kernel at exec: the signature of the main executable was rejected\n", text)
@@ -949,6 +1077,10 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 # Nothing collected means nothing crashed as far as the evidence goes.
                 for stage in gate.PROFILES[profile]:
                     self.assertEqual(report[stage]["passed"], stage == "stability", stage)
+                self.assertEqual(report["order"]["first_difference"], {"position": 1, "expected": "CREATION", "found": None})
+                # Only the lifecycle profile asks for the device line.
+                self.assertEqual("device" in report["order"], profile == gate.LIFECYCLE)
+                self.assertIsNone(report["order"].get("device"))
                 self.assertEqual(report["inputs"]["boot_run_lines"], 0)
                 self.assertEqual(report["inputs"]["run_record_lines"], 0)
                 self.assertEqual(report["exit"]["reason"], "run.txt does not say how the process ended")
@@ -1122,7 +1254,7 @@ class SimulatorRuntimeGateTest(unittest.TestCase):
                 self.assertEqual(report["inputs"]["boot_diag"], "missing")
                 self.assertEqual(report["inputs"]["engine_log"], "not provided")
                 self.assertEqual(report["boot"]["log"], "missing")
-                self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["boot", "angle", "terminal", "exit", "stability"])
+                self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["boot", "angle", "order", "terminal", "exit", "stability"])
                 self.assertTrue(report["stability"]["killed_by_signature"])
                 self.assertTrue(report["stability"]["before_main"])
                 self.assertEqual(report["stability"]["crash_reports"][0]["code_signing_flags"], 16777216)
@@ -1213,46 +1345,58 @@ class SimulatorRuntimeExitStageTest(unittest.TestCase):
         self.assertTrue(evaluate(crash="x.ips\n")["exit"]["passed"])
         self.assertFalse(evaluate(crash="x.ips\n")["passed"])
 
-    def test_lifecycle_exit_accepts_a_fatal_end_or_a_failed_return(self) -> None:
-        # Sys_Error_Internal() writes the kind in front of the text; the spew hook of the
-        # launcher its own marker.
-        for line, kind in (
-            (SYS_ERROR_LINE, "Sys_Error"),
-            ("Sys_Exit: quit", "Sys_Exit"),
-            ("Error() ends the process: no -defaultgamedir or -game specified.", "Error() ends the process"),
-        ):
+    def test_lifecycle_exit_needs_the_error_of_the_missing_background_image(self) -> None:
+        # Run 50409997806: Error() in CVideoMode_Common::SetupStartupGraphic() ended the process
+        # behind the game window; the spew hook of the launcher wrote its kind in front of the
+        # text (patch_ios_fatal_error_markers.py). That is the one end the profile accepts:
+        # every other fatal error is the end of another path.
+        report = lifecycle()
+        self.assertTrue(report["exit"]["passed"], report["exit"]["reason"])
+        self.assertEqual(report["exit"]["reason"], "the process ended by itself: " + ERROR_LINE)
+        self.assertEqual(report["exit"]["fatal"], [{"kind": "Error() ends the process", "lines": [BACKGROUND_IMAGE]}])
+        self.assertIsNone(report["exit"]["launcher_return"])
+        self.assertIsNone(report["exit"]["run_return"])
+        self.assertTrue(report["passed"])
+        # The message names the material it looked for: a 4:3 screen gets another one.
+        square = ERROR_LINE.replace("background01_widescreen.vtf", "background01.vtf")
+        self.assertNotEqual(square, ERROR_LINE)
+        self.assertTrue(lifecycle(boot="\n".join(BOOT_LINES + (square,)) + "\n")["exit"]["passed"])
+        for line in (SYS_ERROR_LINE, "Sys_Exit: quit", "Error() ends the process: no -defaultgamedir or -game specified.", "Sys_Error: " + BACKGROUND_IMAGE):
             with self.subTest(line=line):
                 report = lifecycle(boot="\n".join(BOOT_LINES + (line,)) + "\n")
-                self.assertTrue(report["exit"]["passed"], report["exit"]["reason"])
-                self.assertEqual(report["exit"]["reason"], f"the process ended by itself: {kind}: " + line.split(": ", 1)[1])
-                self.assertEqual(report["exit"]["fatal"], [{"kind": kind, "lines": [line.split(": ", 1)[1]]}])
-                self.assertTrue(report["passed"])
-        # A return other than 0 from LauncherMain() says the start failed.
-        for value in (-1, 1, 100):
+                self.assertFalse(report["exit"]["passed"])
+                kind, text = line.split(": ", 1)
+                self.assertEqual(report["exit"]["fatal"], [{"kind": kind, "lines": [text]}])
+                self.assertEqual(report["exit"]["reason"], f"a fatal error other than the missing background image ended the start: {kind}: {text}")
+                # The console of the run is the one of the run: the order stage reads it, not boot_diag.log.
+                self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["exit"])
+        # A return of any value without that error is a start that stopped somewhere else: a
+        # failed ModInit() makes RunListenServer() return RUN_OK and LauncherMain() return 0.
+        for value in (0, -1, 1, 100):
+            boot = "\n".join(BOOT_LINES + (f"steamApplication.Run() returned {value}", f"launchermain() returned {value} -- ending the process")) + "\n"
             with self.subTest(value=value):
-                boot = "\n".join(BOOT_LINES + (f"steamApplication.Run() returned {value}", f"launchermain() returned {value} -- ending the process")) + "\n"
                 report = lifecycle(boot=boot)
-                self.assertTrue(report["exit"]["passed"])
-                self.assertEqual(report["exit"]["reason"], f"the process ended by itself: LauncherMain() returned {value}")
+                self.assertFalse(report["exit"]["passed"])
+                self.assertFalse(report["passed"])
                 self.assertEqual((report["exit"]["launcher_return"], report["exit"]["run_return"]), (value, value))
-                self.assertTrue(report["passed"])
-        # The return of 0 without a fatal error is a start that gave up: a failed ModInit()
-        # makes RunListenServer() return RUN_OK and LauncherMain() return 0.
-        report = lifecycle(boot=boot_text())
-        self.assertFalse(report["exit"]["passed"])
-        self.assertFalse(report["passed"])
-        self.assertEqual(report["exit"]["launcher_return"], 0)
-        self.assertEqual(report["exit"]["reason"], "LauncherMain() returned 0 without a fatal error: without game content the engine cannot have run and quit, so this is a start that gave up and was reported as a clean end")
+                reason = (
+                    f"LauncherMain() returned {value} without the fatal error of the missing background image: the start ended somewhere else"
+                    if value
+                    else "LauncherMain() returned 0 without a fatal error: without game content the engine cannot have run and quit, so this is a start that gave up and was reported as a clean end"
+                )
+                self.assertEqual(report["exit"]["reason"], reason)
+                self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["exit"])
         # The return of the run alone does not count, and neither does an end without a marker.
         for boot in ("\n".join(BOOT_LINES + (RUN_RETURN_LINE,)) + "\n", "\n".join(BOOT_LINES) + "\n"):
             with self.subTest(last=boot.splitlines()[-1]):
                 report = lifecycle(boot=boot)
                 self.assertFalse(report["exit"]["passed"])
                 self.assertEqual(report["exit"]["reason"], "the process ended without a marker: neither a fatal Sys_Error/Sys_Exit/Error() nor a return from launchermain()")
-        # A fatal error wins over the return value behind it.
-        report = lifecycle(boot="\n".join(BOOT_LINES + (SYS_ERROR_LINE, LAUNCHER_RETURN_LINE)) + "\n")
+        # The fatal error wins over the return value behind it.
+        report = lifecycle(boot="\n".join(BOOT_LINES + (ERROR_LINE, LAUNCHER_RETURN_LINE)) + "\n")
         self.assertTrue(report["exit"]["passed"])
-        self.assertEqual(report["exit"]["reason"], "the process ended by itself: Sys_Error: " + CLIENT_ERROR)
+        self.assertEqual(report["exit"]["reason"], "the process ended by itself: " + ERROR_LINE)
+        self.assertTrue(report["passed"])
 
     def test_fatal_text_keeps_the_lines_it_continues_on(self) -> None:
         block = {"kind": "Sys_Error", "lines": ["Engine Error", "second line of the error", "third line"]}
@@ -1266,7 +1410,7 @@ class SimulatorRuntimeExitStageTest(unittest.TestCase):
         # fatal_blocks() reads one start: evaluate() hands it the last entry of the file, so the
         # fatal error of an older start is not the end of the start under test.
         stale = lifecycle_boot_text() + "--- main() entered, pid=77 ---\n"
-        self.assertEqual(gate.fatal_blocks(stale), [{"kind": "Sys_Error", "lines": [CLIENT_ERROR]}])
+        self.assertEqual(gate.fatal_blocks(stale), [{"kind": "Error() ends the process", "lines": [BACKGROUND_IMAGE]}])
         report = lifecycle(boot=stale)
         self.assertEqual(report["exit"]["fatal"], [])
         self.assertFalse(report["exit"]["passed"])
@@ -1283,7 +1427,7 @@ class SimulatorRuntimeExitStageTest(unittest.TestCase):
         # second is not read as a continuation of the first.
         report = lifecycle(boot="\n".join(BOOT_LINES + ("Sys_Exit: first end", "Sys_Error: second end")) + "\n")
         self.assertEqual(report["exit"]["fatal"], [{"kind": "Sys_Exit", "lines": ["first end"]}, {"kind": "Sys_Error", "lines": ["second end"]}])
-        self.assertEqual(report["exit"]["reason"], "the process ended by itself: Sys_Exit: first end")
+        self.assertEqual(report["exit"]["reason"], "a fatal error other than the missing background image ended the start: Sys_Exit: first end")
         self.assertIn("  fatal text:\n      Sys_Exit: first end\n      Sys_Error: second end\n", gate.format_report(report))
         # At most FATAL_LINES lines of continuation, each cut to TEXT_LIMIT.
         nine = "\n".join("line %d" % index for index in range(1, 10))
@@ -1307,76 +1451,372 @@ class SimulatorRuntimeExitStageTest(unittest.TestCase):
         self.assertEqual(evaluate(run_record=RUN_RECORD + "console_exit_status=100\n")["exit"]["console_exit_status"], 100)
 
 
+def without(lines: tuple[str, ...], *unwanted: str) -> str:
+    """The console of ``lines`` without the lines named; each of them is there exactly once."""
+    kept = list(lines)
+    for line in unwanted:
+        assert kept.count(line) == 1, line
+        kept.remove(line)
+    return "\n".join(kept) + "\n"
+
+
+def replaced(lines: tuple[str, ...], old: str, new: str) -> str:
+    """The console of ``lines`` with the one line ``old`` replaced by ``new``."""
+    assert lines.count(old) == 1, old
+    return "\n".join(new if line == old else line for line in lines) + "\n"
+
+
+def swapped(lines: tuple[str, ...], first: int, second: int) -> str:
+    """The console of ``lines`` with the lines at ``first`` and ``second`` exchanged."""
+    changed = list(lines)
+    assert changed[first] != changed[second], (first, second)
+    changed[first], changed[second] = changed[second], changed[first]
+    return "\n".join(changed) + "\n"
+
+
+# Indexes into the consoles of the stage lines other tests single out.
+INNER_PREINIT = len(START_LINES) - 1  # PREINITIALIZATION of the inner group: the last line both starts share
+INNER_CREATION = START_LINES.index("SDL video target is 'uikit'") - 1  # behind the seven stages of the outer group
+LIFECYCLE_BASE_DIR = LIFECYCLE_CONSOLE_LINES.index(BASE_DIR_LINE)
+
+
+class SimulatorRuntimeOrderStageTest(unittest.TestCase):
+    """The order stage: the AppSystem stages and the lines between them, as the console holds them."""
+
+    def test_the_expected_sequences_follow_the_transitions_of_the_group(self) -> None:
+        self.assertEqual(
+            gate.GROUP_STARTUP,
+            ("CREATION", "CONNECTION", "CONNECTION complete", "PREINITIALIZATION", "PREINITIALIZATION complete", "INITIALIZATION", "INITIALIZATION complete"),
+        )
+        self.assertEqual(GROUP_STARTUP_LINES, tuple(stage_line(name) for name in gate.GROUP_STARTUP))
+        for name in (*gate.GROUP_STARTUP, gate.SHUTDOWN):
+            self.assertEqual(gate.APP_SYSTEM_STAGE_PATTERN.findall(stage_line(name)), [name])
+        # The name is captured whole; the form of engine.log (the seconds in front) is the
+        # same stage, and anything else that mentions a stage is not one.
+        self.assertEqual(gate.APP_SYSTEM_STAGE_PATTERN.findall("[7.3885] " + SHUTDOWN_LINE), ["SHUTDOWN"])
+        self.assertEqual(gate.APP_SYSTEM_STAGE_PATTERN.findall(SHUTDOWN_LINE + "[cssource] AppSystem stage=CREATION"), ["SHUTDOWN", "CREATION"])
+        for line in ("[cssource] AppSystem stage=creation", "[cssource] AppSystemStages=CREATION", "AppSystem stage=CREATION", "[cssource] AppSystem stage="):
+            self.assertIsNone(gate.APP_SYSTEM_STAGE_PATTERN.search(line), line)
+        # Two groups: the outer one through its seven stages, the inner one from CREATION; the
+        # names between its stages are what the report calls the lines.
+        self.assertEqual(gate.EXPECTED_EVENTS[gate.CONTENT_FREE], gate.GROUP_STARTUP + gate.GROUP_STARTUP[:4] + (gate.GAMEINFO_MISSING, gate.SHUTDOWN))
+        self.assertEqual(
+            gate.EXPECTED_EVENTS[gate.LIFECYCLE],
+            gate.GROUP_STARTUP + gate.GROUP_STARTUP[:4] + (gate.BASE_DIR,) + gate.GROUP_STARTUP[4:] + (gate.GAME_WINDOW, gate.BACKGROUND_IMAGE),
+        )
+        self.assertEqual(gate.EXPECTED_EVENTS[gate.LIFECYCLE][11:16], (gate.BASE_DIR, "PREINITIALIZATION complete", "INITIALIZATION", "INITIALIZATION complete", gate.GAME_WINDOW))
+        self.assertEqual(sorted(gate.ORDER_EVENTS), sorted(gate.PROFILES))
+        self.assertEqual([name for name, _ in gate.ORDER_EVENTS[gate.CONTENT_FREE]], [gate.GAMEINFO_MISSING])
+        self.assertEqual([name for name, _ in gate.ORDER_EVENTS[gate.LIFECYCLE]], [gate.BASE_DIR, gate.GAME_WINDOW, gate.BACKGROUND_IMAGE])
+        # What tells the events apart: the lines that print them, and no line that merely
+        # resembles them.
+        base, window, image = [pattern for _, pattern in gate.ORDER_EVENTS[gate.LIFECYCLE]]
+        self.assertEqual(base.search(BASE_DIR_LINE).group(0), gate.BASE_DIR_MARKER)
+        self.assertIsNone(base.search("filesystem BaseDirectory: /x"))
+        self.assertEqual(window.search(GAME_WINDOW_LINE).group(0), "DIAG: CSDLMgr::CreateGameWindow(")
+        self.assertIsNone(window.search("DIAG: CreateHiddenGameWindow(1280x720) entered"))
+        self.assertIsNone(window.search("DIAG: CreateGameWindow - Start"))
+        self.assertEqual(image.search(BACKGROUND_IMAGE).group(0), gate.BACKGROUND_IMAGE_TEXT)
+        self.assertIsNone(image.search("Can't find background image"))
+        (complaint,) = [pattern for _, pattern in gate.ORDER_EVENTS[gate.CONTENT_FREE]]
+        self.assertEqual(complaint, gate.TERMINAL_PATTERN)
+        self.assertEqual(complaint.search(GAMEINFO_LINES[0]).group(0), GAMEINFO_LINES[0])
+        self.assertIsNone(complaint.search(GAMEINFO_LINES[1]))
+
+    def test_order_events_lists_every_event_with_its_console_line(self) -> None:
+        events = gate.order_events(gate.CONTENT_FREE, console_text())
+        self.assertEqual([name for name, _ in events], list(gate.EXPECTED_EVENTS[gate.CONTENT_FREE]))
+        self.assertEqual(
+            [line for _, line in events],
+            [*GROUP_STARTUP_LINES, *(stage_line(name) for name in GROUP_STARTUP[:4]), GAMEINFO_LINES[0], SHUTDOWN_LINE],
+        )
+        events = gate.order_events(gate.LIFECYCLE, lifecycle_console_text())
+        self.assertEqual([name for name, _ in events], list(gate.EXPECTED_EVENTS[gate.LIFECYCLE]))
+        self.assertEqual(
+            [line for _, line in events][10:],
+            [stage_line("PREINITIALIZATION"), BASE_DIR_LINE, stage_line("PREINITIALIZATION complete"), stage_line("INITIALIZATION"), stage_line("INITIALIZATION complete"), GAME_WINDOW_LINE, BACKGROUND_IMAGE],
+        )
+        self.assertEqual(gate.order_events(gate.CONTENT_FREE, ""), [])
+        self.assertEqual(gate.order_events(gate.LIFECYCLE, "nothing of the engine\n"), [])
+        # The device line and the second line of the warning name no event.
+        self.assertEqual(gate.order_events(gate.LIFECYCLE, DEVICE_LINE + "\n"), [])
+        self.assertEqual(gate.order_events(gate.CONTENT_FREE, GAMEINFO_LINES[1] + "\n"), [])
+        # A line is kept whole, up to the line limit of the report.
+        long = "x" * 250 + GAMEINFO_LINES[0]
+        self.assertEqual(gate.order_events(gate.CONTENT_FREE, long + "\n"), [("gameinfo.txt missing", long[: gate.TEXT_LIMIT])])
+        self.assertLess(gate.TEXT_LIMIT, len(long))
+
+    def test_first_difference_names_the_place_the_sequences_part(self) -> None:
+        self.assertIsNone(gate.first_difference((), []))
+        self.assertIsNone(gate.first_difference(("a", "b"), ["a", "b"]))
+        self.assertEqual(gate.first_difference(("a", "b"), ["a"]), {"position": 2, "expected": "b", "found": None})
+        self.assertEqual(gate.first_difference(("a",), ["a", "c"]), {"position": 2, "expected": None, "found": "c"})
+        self.assertEqual(gate.first_difference((), ["a"]), {"position": 1, "expected": None, "found": "a"})
+        self.assertEqual(gate.first_difference(("a", "b"), ["a", "d", "b"]), {"position": 2, "expected": "b", "found": "d"})
+
+    def test_stages_out_of_order_fail_at_the_first_difference(self) -> None:
+        self.assertEqual(CONSOLE_LINES[INNER_PREINIT], stage_line("PREINITIALIZATION"))
+        self.assertEqual(CONSOLE_LINES[INNER_PREINIT - 1], stage_line("CONNECTION complete"))
+        # The inner group: CONNECTION complete and PREINITIALIZATION exchanged.
+        console = swapped(CONSOLE_LINES, INNER_PREINIT, INNER_PREINIT - 1)
+        report = evaluate(console=console)
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["order"]["first_difference"], {"position": 10, "expected": "CONNECTION complete", "found": "PREINITIALIZATION"})
+        # Every other stage reads its own evidence: the lines are all there.
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order"])
+        text = gate.format_report(report)
+        self.assertIn("  order       FAIL  event 10: expected CONNECTION complete, found PREINITIALIZATION\n", text)
+        # The report lists the console lines of the events it found, in their order.
+        self.assertIn("      console:\n" + "".join("      " + line + "\n" for _, line in gate.order_events(gate.CONTENT_FREE, console)), text)
+        self.assertNotIn("      device:", text)
+        # The lifecycle start: the base directory behind PREINITIALIZATION complete.
+        report = lifecycle(console=swapped(LIFECYCLE_CONSOLE_LINES, LIFECYCLE_BASE_DIR, LIFECYCLE_BASE_DIR + 1))
+        self.assertEqual(report["order"]["first_difference"], {"position": 12, "expected": "filesystem BaseDir:", "found": "PREINITIALIZATION complete"})
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order"])
+        # The device line is there all the same, and the report says so.
+        self.assertEqual(report["order"]["device"], DEVICE_LINE)
+        self.assertIn("      device: " + DEVICE_LINE + "\n", gate.format_report(report))
+
+    def test_the_shutdown_line_is_judged(self) -> None:
+        # The content-free start ends with the one SHUTDOWN, that of the outer group, behind
+        # the complaint: without it, in front of it, or twice, the console shows another start.
+        report = evaluate(console=without(CONSOLE_LINES, SHUTDOWN_LINE))
+        self.assertEqual(report["order"]["first_difference"], {"position": 13, "expected": "SHUTDOWN", "found": None})
+        report = evaluate(console=swapped(CONSOLE_LINES, -1, -3))
+        self.assertEqual(report["order"]["first_difference"], {"position": 12, "expected": "gameinfo.txt missing", "found": "SHUTDOWN"})
+        report = evaluate(console=console_text() + SHUTDOWN_LINE + "\n")
+        self.assertEqual(report["order"]["first_difference"], {"position": 14, "expected": None, "found": "SHUTDOWN"})
+        for report in (evaluate(console=without(CONSOLE_LINES, SHUTDOWN_LINE)), evaluate(console=swapped(CONSOLE_LINES, -1, -3)), evaluate(console=console_text() + SHUTDOWN_LINE + "\n")):
+            self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order"])
+        # The lifecycle start: Error() ends the process inside the run, no group shuts down.
+        report = lifecycle(console=lifecycle_console_text() + SHUTDOWN_LINE + "\n")
+        self.assertEqual(report["order"]["first_difference"], {"position": 18, "expected": None, "found": "SHUTDOWN"})
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order"])
+
+    def test_the_lifecycle_order_needs_the_game_window_and_the_error(self) -> None:
+        report = lifecycle(console=without(LIFECYCLE_CONSOLE_LINES, GAME_WINDOW_LINE))
+        self.assertEqual(report["order"]["first_difference"], {"position": 16, "expected": "CSDLMgr::CreateGameWindow", "found": "Can't find background image"})
+        report = lifecycle(console=without(LIFECYCLE_CONSOLE_LINES, BACKGROUND_IMAGE))
+        self.assertEqual(report["order"]["first_difference"], {"position": 17, "expected": "Can't find background image", "found": None})
+        # Another fatal error of the engine: console and boot_diag.log tell the same start,
+        # and both stages name what is missing.
+        console = replaced(LIFECYCLE_CONSOLE_LINES, BACKGROUND_IMAGE, CLIENT_ERROR)
+        report = lifecycle(console=console, boot="\n".join(BOOT_LINES + (SYS_ERROR_LINE,)) + "\n")
+        self.assertEqual(report["order"]["first_difference"], {"position": 17, "expected": "Can't find background image", "found": None})
+        self.assertEqual(report["exit"]["reason"], "a fatal error other than the missing background image ended the start: Sys_Error: " + CLIENT_ERROR)
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order", "exit"])
+        self.assertIn("  order       FAIL  event 17: expected Can't find background image, found nothing more\n", gate.format_report(report))
+
+    def test_the_lifecycle_order_needs_the_device_line_wherever_it_arrived(self) -> None:
+        report = lifecycle(console=without(LIFECYCLE_CONSOLE_LINES, DEVICE_LINE))
+        order = report["order"]
+        self.assertEqual([event["event"] for event in order["events"]], order["expected"])
+        self.assertIsNone(order["first_difference"])
+        self.assertIsNone(order["device"])
+        self.assertFalse(order["passed"])
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order"])
+        self.assertIn("  order       FAIL  17 events in order: ", gate.format_report(report))
+        self.assertIn("      device: IDirect3DDevice9::Create: BackBufWidth: NOT FOUND in the console\n", gate.format_report(report))
+        # The device line is stdout: first, last, or written in front of a stderr line -- its
+        # place among the events is not judged.
+        for console in (
+            DEVICE_LINE + "\n" + lifecycle_console_text(),
+            lifecycle_console_text() + DEVICE_LINE + "\n",
+            replaced(LIFECYCLE_CONSOLE_LINES, GAME_WINDOW_LINE, DEVICE_LINE + GAME_WINDOW_LINE),
+        ):
+            with self.subTest(first=console.splitlines()[0][:60]):
+                order = lifecycle(console=console)["order"]
+                self.assertTrue(order["passed"])
+                self.assertTrue(order["device"].startswith(DEVICE_LINE))
+                self.assertEqual([event["event"] for event in order["events"]], order["expected"])
+        # Only the content-free profile does not ask for the device.
+        self.assertNotIn("device", evaluate(console=console_text())["order"])
+
+    def test_a_console_without_the_stage_lines_fails_from_the_first_event(self) -> None:
+        silent = "\n".join(line for line in CONSOLE_LINES if not line.startswith("[cssource] AppSystem stage=")) + "\n"
+        self.assertNotEqual(silent, console_text())
+        self.assertEqual(gate.order_events(gate.CONTENT_FREE, silent), [("gameinfo.txt missing", GAMEINFO_LINES[0])])
+        report = evaluate(console=silent)
+        self.assertEqual(report["order"]["first_difference"], {"position": 1, "expected": "CREATION", "found": "gameinfo.txt missing"})
+        # The renderer markers are all there: only the order stage fails.
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order"])
+        # A stage the engine printed twice is listed twice.
+        doubled = "\n".join([*CONSOLE_LINES[:INNER_PREINIT], CONSOLE_LINES[INNER_PREINIT], *CONSOLE_LINES[INNER_PREINIT:]]) + "\n"
+        report = evaluate(console=doubled)
+        self.assertEqual(report["order"]["first_difference"], {"position": 12, "expected": "gameinfo.txt missing", "found": "PREINITIALIZATION"})
+
+    def test_stdout_in_front_of_a_stage_line_and_other_line_endings_keep_the_order(self) -> None:
+        # stdout and stderr share the console file: a printf() line may end up in front of a
+        # stage line without a line break between them.
+        self.assertEqual(CONSOLE_LINES[INNER_CREATION], stage_line("CREATION"))
+        glued = list(CONSOLE_LINES)
+        glued[INNER_CREATION] = "GL_VENDOR: Google Inc." + glued[INNER_CREATION]
+        report = evaluate(console="\n".join(glued) + "\n")
+        self.assertTrue(report["order"]["passed"])
+        self.assertEqual(report["order"]["events"][7], {"event": "CREATION", "line": glued[INNER_CREATION]})
+        # Two stages the engine printed into one line keep their order.
+        merged = [*CONSOLE_LINES[: INNER_PREINIT - 1], CONSOLE_LINES[INNER_PREINIT - 1] + CONSOLE_LINES[INNER_PREINIT], *CONSOLE_LINES[INNER_PREINIT + 1 :]]
+        report = evaluate(console="\n".join(merged) + "\n")
+        self.assertTrue(report["order"]["passed"])
+        # The form of engine.log: the seconds of the debug logger in front of the stage.
+        self.assertTrue(evaluate(console=replaced(CONSOLE_LINES, SHUTDOWN_LINE, "[7.3902] " + SHUTDOWN_LINE))["order"]["passed"])
+        # End of line as a device that writes \r\n leaves it.
+        for profile, console in ((gate.CONTENT_FREE, console_text()), (gate.LIFECYCLE, lifecycle_console_text())):
+            with self.subTest(profile=profile):
+                self.assertTrue(gate.evaluate_order(profile, console.replace("\n", "\r\n"))["passed"])
+
+    def test_events_may_not_move_to_another_stage(self) -> None:
+        # The complaint in front of PREINITIALIZATION of the inner group.
+        report = evaluate(console=swapped(CONSOLE_LINES, INNER_PREINIT, INNER_PREINIT + 1))
+        self.assertEqual(report["order"]["first_difference"], {"position": 11, "expected": "PREINITIALIZATION", "found": "gameinfo.txt missing"})
+        # The second line of the warning alone is no event.
+        report = evaluate(console=without(CONSOLE_LINES, GAMEINFO_LINES[0]))
+        self.assertEqual(report["order"]["first_difference"], {"position": 12, "expected": "gameinfo.txt missing", "found": "SHUTDOWN"})
+        self.assertFalse(report["terminal"]["passed"])
+        # The other message of a missing gameinfo.txt is the same event.
+        self.assertTrue(evaluate(console=replaced(CONSOLE_LINES, GAMEINFO_LINES[0], "/Documents/hl2/gameinfo.txt is missing."))["order"]["passed"])
+        # The lifecycle start: the base directory behind INITIALIZATION complete ...
+        report = lifecycle(console=swapped(LIFECYCLE_CONSOLE_LINES, LIFECYCLE_BASE_DIR, LIFECYCLE_BASE_DIR + 3))
+        self.assertEqual(report["order"]["first_difference"], {"position": 12, "expected": "filesystem BaseDir:", "found": "PREINITIALIZATION complete"})
+        # ... or reported twice.
+        report = lifecycle(console=lifecycle_console_text() + BASE_DIR_LINE + "\n")
+        self.assertEqual(report["order"]["first_difference"], {"position": 18, "expected": None, "found": "filesystem BaseDir:"})
+
+    def test_the_order_stage_reads_the_console_alone(self) -> None:
+        # The base directory in engine.log only satisfies the gameinfo stage.
+        report = lifecycle(console=without(LIFECYCLE_CONSOLE_LINES, BASE_DIR_LINE), engine_log=BASE_DIR_LINE + "\n")
+        self.assertTrue(report["gameinfo"]["passed"])
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order"])
+        # The next event the console holds stands where the line should be.
+        self.assertEqual(report["order"]["first_difference"], {"position": 12, "expected": "filesystem BaseDir:", "found": "PREINITIALIZATION complete"})
+        # Stage lines of engine.log, in any order, take no part.
+        report = evaluate(engine_log="\n".join("[7.3885] " + line for line in reversed(GROUP_STARTUP_LINES)) + "\n")
+        self.assertTrue(report["order"]["passed"])
+        self.assertEqual(report["order"]["events"][0]["line"], GROUP_STARTUP_LINES[0])
+
+    def test_a_console_that_ends_early_fails_at_the_first_event_it_lacks(self) -> None:
+        window = LIFECYCLE_CONSOLE_LINES.index(GAME_WINDOW_LINE)
+        report = lifecycle(console="\n".join(LIFECYCLE_CONSOLE_LINES[:window]) + "\n")
+        self.assertEqual(report["order"]["first_difference"], {"position": 16, "expected": "CSDLMgr::CreateGameWindow", "found": None})
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order"])
+        # The evidence of one start judged with the profile of the other: the console shows
+        # another start, and the end is not the one the profile expects.
+        report = lifecycle(boot=boot_text(), console=console_text(), run_record=RUN_RECORD)
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order", "gameinfo", "exit"])
+        # The complaint is no event of this profile; the SHUTDOWN behind it is the next one.
+        self.assertEqual(report["order"]["first_difference"], {"position": 12, "expected": "filesystem BaseDir:", "found": "SHUTDOWN"})
+        self.assertIsNone(report["gameinfo"]["base_dir"])
+        self.assertEqual(report["exit"]["launcher_return"], 0)
+        report = evaluate(boot=lifecycle_boot_text(), console=lifecycle_console_text(), run_record=LIFECYCLE_RECORD)
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order", "terminal", "exit"])
+        self.assertEqual(report["order"]["first_difference"], {"position": 12, "expected": "gameinfo.txt missing", "found": "PREINITIALIZATION complete"})
+        self.assertIsNone(report["terminal"]["message"])
+        self.assertEqual(report["exit"]["fatal"], [{"kind": "Error() ends the process", "lines": [BACKGROUND_IMAGE]}])
+
+
 class SimulatorRuntimeLifecycleProfileTest(unittest.TestCase):
     def test_synthetic_lifecycle_evidence_matches_the_profile(self) -> None:
         self.assertEqual(
             gate.PROFILES,
             {
-                gate.CONTENT_FREE: ("bundle", "boot", "angle", "terminal", "exit", "stability"),
-                gate.LIFECYCLE: ("bundle", "boot", "angle", "gameinfo", "exit", "stability"),
+                gate.CONTENT_FREE: ("bundle", "boot", "angle", "order", "terminal", "exit", "stability"),
+                gate.LIFECYCLE: ("bundle", "boot", "angle", "order", "gameinfo", "exit", "stability"),
             },
         )
-        # The lifecycle console is the content-free one up to the renderer, without the
-        # gameinfo.txt complaint and with what the fixture lets the engine report instead.
-        self.assertEqual(LIFECYCLE_CONSOLE_LINES[: len(CONSOLE_LINES) - 2], CONSOLE_LINES[:-2])
+        # Both consoles are the start of run 50409997806 up to PREINITIALIZATION of the inner
+        # group (START_LINES, each behind its own unattended start); the lifecycle start goes
+        # on behind the gameinfo.txt of the fixture, without the complaint.
+        self.assertEqual(CONSOLE_LINES[: len(START_LINES)], START_LINES)
+        self.assertEqual(LIFECYCLE_CONSOLE_LINES[1 : 1 + len(START_LINES) - 1], START_LINES[1:])
         self.assertNotIn("gameinfo.txt", lifecycle_console_text())
         self.assertEqual(lifecycle_console_text().count(gate.BASE_DIR_MARKER), 1)
         self.assertNotIn(gate.BASE_DIR_MARKER, console_text())
-        self.assertIn(CLIENT_ERROR, SYS_ERROR_LINE)
+        self.assertEqual(lifecycle_console_text().count(GAME_WINDOW_LINE), 1)
+        self.assertNotIn(GAME_WINDOW_LINE, console_text())
+        self.assertEqual(lifecycle_console_text().count(gate.DEVICE_MARKER), 1)
+        self.assertNotIn(gate.DEVICE_MARKER, console_text())
+        # The end of the lifecycle start is in boot_diag.log as the spew hook wrote it.
+        self.assertEqual(lifecycle_boot_text().splitlines()[-len(BOOT_LINES) - 1 :], [*BOOT_LINES, ERROR_LINE])
         self.assertNotIn(gate.MAIN_ENTRY, lifecycle_boot_text()[len(gate.MAIN_ENTRY):])
         self.assertEqual(LIFECYCLE_RECORD.count("gameinfo_fixture "), 1)
-        # The markers of the fatal paths are the ones the patch writes.
         self.assertEqual(gate.FATAL_MARKERS, ("Sys_Error: ", "Sys_Exit: ", "Error() ends the process: "))
+        self.assertEqual(gate.LAUNCHER_FATAL, "Error() ends the process")
+        self.assertTrue(ERROR_LINE.startswith(gate.FATAL_MARKERS[-1]))
+        self.assertTrue(BACKGROUND_IMAGE.startswith(gate.BACKGROUND_IMAGE_TEXT))
         for marker in gate.FATAL_MARKERS:
             self.assertNotIn(marker, boot_text())
 
-    def test_lifecycle_run_that_ended_in_a_fatal_error_passes(self) -> None:
+    def test_lifecycle_run_that_ended_at_the_background_image_passes(self) -> None:
         report = lifecycle(timestamped_log=TIMESTAMPED_LOG)
         self.assertTrue(report["passed"])
         self.assertEqual(report["profile"], gate.LIFECYCLE)
-        self.assertEqual(report["stages"], ["bundle", "boot", "angle", "gameinfo", "exit", "stability"])
+        self.assertEqual(report["stages"], ["bundle", "boot", "angle", "order", "gameinfo", "exit", "stability"])
         for stage in report["stages"]:
             self.assertTrue(report[stage]["passed"], stage)
         self.assertNotIn("terminal", report)
         fixture = f"gameinfo_fixture installed hl2/gameinfo.txt sha256={GAMEINFO_SHA256}"
         self.assertEqual(report["gameinfo"], {"base_dir": BASE_DIR_LINE[len(gate.BASE_DIR_MARKER):], "message": None, "fixture": fixture, "passed": True})
-        self.assertEqual(report["exit"]["reason"], "the process ended by itself: Sys_Error: " + CLIENT_ERROR)
-        self.assertEqual(report["exit"]["fatal"], [{"kind": "Sys_Error", "lines": [CLIENT_ERROR]}])
+        self.assertEqual(report["exit"]["reason"], "the process ended by itself: " + ERROR_LINE)
+        self.assertEqual(report["exit"]["fatal"], [{"kind": "Error() ends the process", "lines": [BACKGROUND_IMAGE]}])
         self.assertIsNone(report["exit"]["launcher_return"])
         self.assertIsNone(report["exit"]["run_return"])
-        self.assertEqual(report["app_system_stages"], list(APP_SYSTEM_LINES))
+        # Every stage line once: no SHUTDOWN, Error() ended the process inside the run.
+        self.assertEqual(report["app_system_stages"], list(GROUP_STARTUP_LINES))
         self.assertEqual(report["timestamped_log"], list(TIMESTAMPED_LINES))
         self.assertEqual(report["run"]["autostart_args"], "-gl_dump_strings -nomessagebox -nominidumps -profile")
         self.assertEqual(report["run"]["wait"], "wait ended after 75s: the process ended")
-        # The renderer stage is the one of the content-free profile: the same start.
-        self.assertEqual(report["angle"], evaluate()["angle"])
+        # The order the pinned sources prescribe: the base directory is reported behind
+        # PREINITIALIZATION of the inner group, the game window and the Error() behind its
+        # seven stages; the device line (stdout) has to be there, wherever it arrived.
+        order = report["order"]
+        self.assertEqual(order["expected"], list(gate.GROUP_STARTUP + gate.GROUP_STARTUP[:4] + (gate.BASE_DIR,) + gate.GROUP_STARTUP[4:] + (gate.GAME_WINDOW, gate.BACKGROUND_IMAGE)))
+        self.assertEqual([event["event"] for event in order["events"]], order["expected"])
+        self.assertEqual(
+            [event["line"] for event in order["events"][10:]],
+            [stage_line("PREINITIALIZATION"), BASE_DIR_LINE, stage_line("PREINITIALIZATION complete"), stage_line("INITIALIZATION"), stage_line("INITIALIZATION complete"), GAME_WINDOW_LINE, BACKGROUND_IMAGE],
+        )
+        self.assertIsNone(order["first_difference"])
+        self.assertEqual(order["device"], DEVICE_LINE)
+        # The renderer stage is the one of the content-free profile -- the same start -- behind
+        # the unattended line of its own run.
+        self.assertEqual(report["angle"]["markers"], evaluate()["angle"]["markers"])
+        self.assertEqual(report["angle"]["unattended_start"], LIFECYCLE_UNATTENDED_LINE)
         self.assertEqual(report["boot"]["markers"], evaluate()["boot"]["markers"])
         text = gate.format_report(report)
         self.assertIn("Simulator runtime gate: PASSED\n", text)
         self.assertIn(f"  gameinfo    PASS  {BASE_DIR_LINE}\n      fixture: {fixture}\n", text)
-        self.assertIn("  exit        PASS  the process ended by itself: Sys_Error: " + CLIENT_ERROR + "\n", text)
-        self.assertIn("  fatal text:\n      Sys_Error: " + CLIENT_ERROR + "\n", text)
-        self.assertIn("  app system stages:\n" + "".join("      " + line + "\n" for line in APP_SYSTEM_LINES), text)
+        self.assertIn("  exit        PASS  the process ended by itself: " + ERROR_LINE + "\n", text)
+        self.assertIn("  fatal text:\n      " + ERROR_LINE + "\n", text)
+        self.assertIn("  app system stages:\n" + "".join("      " + line + "\n" for line in GROUP_STARTUP_LINES), text)
         self.assertIn("  timestamped log:\n" + "".join("      " + line + "\n" for line in TIMESTAMPED_LINES), text)
+        self.assertIn("  order       PASS  17 events in order: " + ", ".join(order["expected"]) + "\n      device: " + DEVICE_LINE + "\n", text)
         self.assertNotIn("gameinfo.txt requirement", text)
+        self.assertNotIn("      console:\n", text)
         # Without -profile there is no timestamped.log: reported as none, not judged.
         self.assertEqual(lifecycle()["timestamped_log"], [])
 
     def test_gameinfo_stage_needs_the_base_directory_and_no_missing_gameinfo_message(self) -> None:
-        # No "filesystem BaseDir:" anywhere: the engine never got to load the search paths.
-        console = "\n".join(CONSOLE_LINES[:-2]) + "\n"
+        # No "filesystem BaseDir:" anywhere: the engine never got to load the search paths, and
+        # the console ends at PREINITIALIZATION of the inner group.
+        console = "\n".join(START_LINES) + "\n"
+        self.assertNotIn(gate.BASE_DIR_MARKER, console)
         report = lifecycle(console=console)
         self.assertFalse(report["gameinfo"]["passed"])
         self.assertIsNone(report["gameinfo"]["base_dir"])
+        self.assertIsNone(report["gameinfo"]["message"])
         self.assertFalse(report["passed"])
         for stage in ("bundle", "boot", "angle", "exit", "stability"):
             self.assertTrue(report[stage]["passed"], stage)
-        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["gameinfo"])
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order", "gameinfo"])
         self.assertIn("  gameinfo    FAIL  the engine did not report its base directory: filesystem BaseDir: NOT FOUND", gate.format_report(report))
+        self.assertEqual(report["order"]["first_difference"], {"position": 12, "expected": "filesystem BaseDir:", "found": None})
         # The line goes through the spew hook as well, so it may have reached engine.log only.
         report = lifecycle(console=console, engine_log=BASE_DIR_LINE + "\n")
         self.assertTrue(report["gameinfo"]["passed"])
         self.assertEqual(report["gameinfo"]["base_dir"], BASE_DIR_LINE[len(gate.BASE_DIR_MARKER):])
+        # The order stage reads the console alone: the start it shows is not the expected one.
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order"])
+        self.assertEqual(report["order"]["first_difference"], {"position": 12, "expected": "filesystem BaseDir:", "found": None})
         # The complaint of the content-free start means the fixture was not found. The report
         # carries the part of the line the pattern matched: the message without its path.
         for line, message in (
@@ -1390,12 +1830,17 @@ class SimulatorRuntimeLifecycleProfileTest(unittest.TestCase):
                 self.assertEqual(report["gameinfo"]["base_dir"], BASE_DIR_LINE[len(gate.BASE_DIR_MARKER):])
                 self.assertEqual(report["gameinfo"]["fixture"], f"gameinfo_fixture installed hl2/gameinfo.txt sha256={GAMEINFO_SHA256}")
                 self.assertIn("; " + message + "\n", gate.format_report(report))
+                # The gameinfo stage names the complaint; for the order stage of the lifecycle
+                # profile it is no event: the start it shows is the expected one all the same.
+                self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["gameinfo"])
+                self.assertIsNone(report["order"]["first_difference"])
         report = lifecycle(engine_log="Setup file 'gameinfo.txt' doesn't exist in subdirectory 'hl2'.\n")
         self.assertFalse(report["gameinfo"]["passed"])
         self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["gameinfo"])
         # A line that merely mentions gameinfo.txt is not the complaint.
         report = lifecycle(console=lifecycle_console_text() + "Loading gameinfo.txt from hl2\n")
         self.assertTrue(report["gameinfo"]["passed"])
+        self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], [])
         # The record of the fixture is information: the stage judges the engine, not the record.
         self.assertIsNone(lifecycle(run_record=RUN_RECORD)["gameinfo"]["fixture"])
         self.assertTrue(lifecycle(run_record=RUN_RECORD)["gameinfo"]["passed"])
@@ -1461,9 +1906,10 @@ class SimulatorRuntimeLifecycleProfileTest(unittest.TestCase):
                 self.assertEqual(report["inputs"]["timestamped_log"], "read")
                 self.assertEqual(report["inputs"]["engine_log"], "not provided")
                 self.assertIn("  gameinfo    PASS  " + BASE_DIR_LINE + "\n", printed.getvalue())
+                self.assertIn("  order       PASS  17 events in order: ", printed.getvalue())
                 # The same evidence judged as content-free (the default profile): the
-                # gameinfo.txt requirement was not reported, and a fatal error is not the end
-                # that profile expects.
+                # gameinfo.txt requirement was not reported, the console shows another start
+                # and a fatal error is not the end that profile expects.
                 gate.sys.argv = [*arguments[:1], *arguments[1:]]
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(gate.main(), 1)
@@ -1471,6 +1917,9 @@ class SimulatorRuntimeLifecycleProfileTest(unittest.TestCase):
                 self.assertEqual(report["profile"], gate.CONTENT_FREE)
                 self.assertFalse(report["terminal"]["passed"])
                 self.assertFalse(report["exit"]["passed"])
+                self.assertFalse(report["order"]["passed"])
+                self.assertEqual(report["order"]["first_difference"], {"position": 12, "expected": "gameinfo.txt missing", "found": "PREINITIALIZATION complete"})
+                self.assertEqual([stage for stage in report["stages"] if not report[stage]["passed"]], ["order", "terminal", "exit"])
                 # --profile is a choice.
                 gate.sys.argv = [*arguments[:1], "--profile", "other", *arguments[1:]]
                 with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:

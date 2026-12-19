@@ -17,7 +17,16 @@ job of the renderer workflow compiles and runs the transformed files. The last t
 marker lists of ``check_simulator_runtime.py`` to the pinned sources and to the inserted blocks,
 so a marker that the engine no longer prints is caught before a Simulator run is spent on it,
 and follow the start of the engine far enough to tell a missing ``gameinfo.txt`` (a warning,
-the run returns -1) from an ``Error()`` (a message box, then ``_exit(1)``).
+the run returns -1) from an ``Error()`` (a message box, then ``_exit(1)``). The order stage of
+the gate is tied to the sources the same way: ``apply_phase3_patches.py`` is applied to a copy
+of ``appframework/AppSystemGroup.cpp``, and the events it expects between the stage lines are
+followed through the pinned ``launcher/launcher.cpp``, ``engine/sys_dll2.cpp``,
+``engine/common.cpp``, ``engine/sys_getmodes.cpp``, ``engine/sys_mainwind.cpp`` and ``togles/``.
+The background ``Error()`` the lifecycle start ends with is followed back through the mode
+change the same way: the pinned code prints it only behind ``SetMode()`` calls that returned
+true down to ``Create()`` of the device of the GL abstraction (``materialsystem/cmaterialsystem.cpp``,
+``materialsystem/shaderapidx9/shaderapidx8.cpp``, ``materialsystem/shaderapidx9/shaderdevicedx8.cpp``),
+so the line proves that the device was made.
 """
 
 from __future__ import annotations
@@ -30,6 +39,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import apply_phase3_patches
 import check_simulator_runtime
 import patch_ios_angle_bundle_load
 import patch_ios_skip_reexec
@@ -144,6 +154,30 @@ def function(source: bytes, signature: bytes) -> bytes:
 def without_comments(block: bytes) -> list[bytes]:
     """Non-empty lines of ``block`` that are not // comments, verbatim."""
     return [line for line in block.split(b"\n") if line.strip() and not line.strip().startswith(b"//")]
+
+
+def phase3_patched(source: bytes) -> bytes:
+    """``appframework/AppSystemGroup.cpp`` with apply_phase3_patches.py applied.
+
+    The patch script rewrites the file it is given by path, as the build does, so it runs on a
+    temporary copy of the exported file. The result is read back as text: the line endings are
+    the ones of the repository whatever the host writes.
+    """
+    directory = tempfile.TemporaryDirectory()
+    try:
+        target = Path(directory.name) / "appframework/AppSystemGroup.cpp"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(source)
+        arguments = sys.argv
+        try:
+            sys.argv = ["apply_phase3_patches.py", directory.name]
+            if apply_phase3_patches.main() != 0:
+                raise AssertionError("apply_phase3_patches.py did not apply to the pinned AppSystemGroup.cpp")
+        finally:
+            sys.argv = arguments
+        return target.read_text(encoding="utf-8").encode()
+    finally:
+        directory.cleanup()
 
 
 class UnattendedStartPatchTest(unittest.TestCase):
@@ -569,6 +603,24 @@ class GateMarkerSourceTest(unittest.TestCase):
         cls.wscript = pinned("show", "HEAD:wscript")
         cls.package = pinned("show", "HEAD:scripts/ios/package-ipa.sh")
         cls.block = AUTOSTART_BLOCK
+        # The order stage of the gate (EXPECTED_EVENTS) follows the calls of these files; the
+        # stage lines are read from the file as the Simulator job compiles it.
+        cls.patched_group = phase3_patched(cls.app_system_group)
+        cls.engine_api = pinned("show", "HEAD:engine/sys_dll2.cpp")
+        cls.common = pinned("show", "HEAD:engine/common.cpp")
+        cls.getmodes = pinned("show", "HEAD:engine/sys_getmodes.cpp")
+        cls.mainwind = pinned("show", "HEAD:engine/sys_mainwind.cpp")
+        cls.igame_h = pinned("show", "HEAD:engine/igame.h")
+        cls.launcher_mgr_h = pinned("show", "HEAD:public/appframework/ilaunchermgr.h")
+        cls.dxabstract = pinned("show", "HEAD:togles/linuxwin/dxabstract.cpp")
+        cls.glmgr = pinned("show", "HEAD:togles/linuxwin/glmgr.cpp")
+        cls.togles_wscript = pinned("show", "HEAD:togles/wscript")
+        # The background Error() of the lifecycle start is printed only behind a mode that was
+        # set: the chain of that proof leads through the material system and the shader API to
+        # Create() of the device of the GL abstraction.
+        cls.materialsystem = pinned("show", "HEAD:materialsystem/cmaterialsystem.cpp")
+        cls.shaderapidx8 = pinned("show", "HEAD:materialsystem/shaderapidx9/shaderapidx8.cpp")
+        cls.shaderdevicedx8 = pinned("show", "HEAD:materialsystem/shaderapidx9/shaderdevicedx8.cpp")
 
     def test_every_gate_marker_is_printed_by_the_pinned_engine_or_the_patches(self) -> None:
         # The boot markers are read from main.cpp as the Simulator job compiles it.
@@ -874,6 +926,306 @@ class GateMarkerSourceTest(unittest.TestCase):
         self.assertIn(b'execve(argv[0], argv, environ);', self.main)
         self.assertIn(b'BootDiag( "execve() returned (this only happens on failure) -- continuing without re-exec" );', self.main)
         self.assertEqual(self.main.count(b'--- main() entered'), 1)
+
+    def test_the_phase3_patch_prints_the_stages_of_every_group_in_the_order_the_gate_expects(self) -> None:
+        # apply_phase3_patches.py prints a stage line at every transition of CAppSystemGroup::OnStartup()
+        # and at the start of OnShutdown(); the gate takes the names from the lines.
+        stage_line = re.compile(rb'Msg\( "\[cssource\] AppSystem stage=([A-Z]+(?: complete)?)\\n" \);\n')
+        group = self.patched_group
+        names = (*check_simulator_runtime.GROUP_STARTUP, check_simulator_runtime.SHUTDOWN)
+        self.assertEqual(stage_line.findall(group), [name.encode() for name in names])
+        on_startup = function(group, b"int CAppSystemGroup::OnStartup()\n")
+        self.assertEqual(stage_line.findall(on_startup), [name.encode() for name in check_simulator_runtime.GROUP_STARTUP])
+        for name in names:
+            self.assertEqual(check_simulator_runtime.APP_SYSTEM_STAGE_PATTERN.findall("[cssource] AppSystem stage=" + name), [name])
+        # Each line stands between the statements of its transition: CREATION behind the reset of
+        # the error stage, CONNECTION in front of ConnectSystems(), CONNECTION complete behind
+        # it, PREINITIALIZATION in front of PreInit(), PREINITIALIZATION complete and
+        # INITIALIZATION in front of InitSystems(), INITIALIZATION complete in front of the return.
+        printed = [on_startup.index(('Msg( "[cssource] AppSystem stage=%s\\n" );\n' % name).encode()) for name in check_simulator_runtime.GROUP_STARTUP]
+        none, create, connect, preinit, systems, returned = (
+            on_startup.index(statement)
+            for statement in (
+                b"\tm_nErrorStage = NONE;\n",
+                b"\tif ( !Create() )\n",
+                b"\tif ( !ConnectSystems() )\n",
+                b"\tif ( !PreInit() )\n",
+                b"\tint nRetVal = InitSystems();\n",
+                b"\treturn nRetVal;\n",
+            )
+        )
+        chain = (none, printed[0], create, printed[1], connect, printed[2], printed[3], preinit, printed[4], printed[5], systems, printed[6], returned)
+        self.assertEqual(chain, tuple(sorted(chain)))
+        self.assertTrue(
+            function(group, b"void CAppSystemGroup::OnShutdown()\n").startswith(
+                b'void CAppSystemGroup::OnShutdown()\n{\n\tMsg( "[cssource] AppSystem stage=SHUTDOWN\\n" );\n'
+            )
+        )
+        # Both groups of the start run this one OnStartup(): it is a private, non-virtual member of
+        # CAppSystemGroup, and none of the classes up to CSourceAppSystemGroup declares another.
+        self.assertIn(b"private:\n\tint OnStartup();\n\tvoid OnShutdown();\n", self.iappsystem_group)
+        for source, head in (
+            (self.iappsystem_group, b"class CSteamAppSystemGroup : public CAppSystemGroup\n"),
+            (self.framework_h, b"class CSteamApplication : public CAppSystemGroup\n"),
+            (self.launcher, b"class CSourceAppSystemGroup : public CSteamAppSystemGroup\n"),
+        ):
+            declaration = source[source.index(head):]
+            with self.subTest(group=head):
+                self.assertNotIn(b"OnStartup", declaration[: declaration.index(b"\n};\n")])
+        self.assertEqual(
+            re.findall(rb"virtual [^;]+;", self.launcher[self.launcher.index(b"class CSourceAppSystemGroup : public CSteamAppSystemGroup\n"):].split(b"\n};\n")[0]),
+            [b"virtual bool Create();", b"virtual bool PreInit();", b"virtual int Main();", b"virtual void PostShutdown();", b"virtual void Destroy();"],
+        )
+        # The outer group is the CSteamApplication of LauncherMain(); its Main() runs the inner one,
+        # CSourceAppSystemGroup, through Run(), whose OnStartup() prints the same lines again.
+        loop = self.launcher[self.launcher.index(b"\t\tCSourceAppSystemGroup sourceSystems;\n"):]
+        self.assertIn(b"\t\tCSteamApplication steamApplication( &sourceSystems );\n", loop[: loop.index(b"\t\tint nRetval = steamApplication.Run();\n")])
+        self.assertIn(b"\tCSteamAppSystemGroup *m_pChildAppSystemGroup;\n", self.framework_h)
+        self.assertIn(
+            b"\tm_pChildAppSystemGroup->Setup( m_pFileSystem, this );\n\treturn m_pChildAppSystemGroup->Run( );\n",
+            function(self.posix_app, b"int CSteamApplication::Main( )\n"),
+        )
+        # Run() of a group: OnStartup(), back at once on an error stage, otherwise Main() and
+        # OnShutdown(): the seven stages of the outer group come first, then those of the inner one.
+        run = function(self.app_system_group, b"int CAppSystemGroup::Run()\n")
+        for earlier, later in (
+            (b"\tint nRetVal = OnStartup();\n", b"if ( m_nErrorStage != NONE )\n\t\treturn nRetVal;\n"),
+            (b"if ( m_nErrorStage != NONE )\n\t\treturn nRetVal;\n", b"\tnRetVal = Main();\n"),
+            (b"\tnRetVal = Main();\n", b"\tOnShutdown();\n"),
+        ):
+            self.assertLess(run.index(earlier), run.index(later), later)
+        self.assertEqual(check_simulator_runtime.EXPECTED_EVENTS[check_simulator_runtime.LIFECYCLE][:11], check_simulator_runtime.GROUP_STARTUP + check_simulator_runtime.GROUP_STARTUP[:4])
+        self.assertEqual(check_simulator_runtime.EXPECTED_EVENTS[check_simulator_runtime.CONTENT_FREE][:11], check_simulator_runtime.GROUP_STARTUP + check_simulator_runtime.GROUP_STARTUP[:4])
+
+
+    def test_the_content_free_start_prints_the_complaint_behind_four_stages_of_the_inner_group(self) -> None:
+        gate = check_simulator_runtime
+        # The inner group stops in OnStartup() at PreInit(): the error stage is set and the function
+        # returns before the line of PREINITIALIZATION complete, so Run() returns without Main()
+        # and without OnShutdown() of the inner group.
+        on_startup = function(self.app_system_group, b"int CAppSystemGroup::OnStartup()\n")
+        self.assertIn(b"\tif ( !PreInit() )\n\t{\n\t\tm_nErrorStage = PREINITIALIZATION;\n\t\treturn -1;\n\t}\n", on_startup)
+        self.assertLess(on_startup.index(b"\tif ( !PreInit() )\n"), on_startup.index(b"\tint nRetVal = InitSystems();\n"))
+        # PreInit() of the inner group looks for gameinfo.txt first and returns false right behind
+        # the warning of SetupFileSystemError() (the earlier tests); Warning() is a spew message as
+        # Msg() is, so the hook of the launcher writes both to stderr, in the order of the calls.
+        preinit = function(self.launcher, b"bool CSourceAppSystemGroup::PreInit()\n")
+        directory = preinit.index(b"\tif ( FileSystem_SetupSteamEnvironment( steamInfo ) != FS_OK )\n\t\treturn false;\n")
+        self.assertLess(preinit.index(b"\tsteamInfo.m_pDirectoryName = DetermineDefaultMod();\n"), directory)
+        for signature, kind in ((b"void Msg( const tchar* pMsgFormat, ... )\n", "SPEW_MESSAGE"), (b"void Warning( const tchar *pMsgFormat, ... )\n", "SPEW_WARNING")):
+            self.assertIn(("\t_SpewMessage( %s, pMsgFormat, args );\n" % kind).encode(), function(self.dbg, signature))
+        # Back in Run() of the outer group: Main() returned, OnShutdown() prints the one SHUTDOWN.
+        run = function(self.app_system_group, b"int CAppSystemGroup::Run()\n")
+        self.assertLess(run.index(b"\tnRetVal = Main();\n"), run.index(b"\tOnShutdown();\n"))
+        expected = gate.EXPECTED_EVENTS[gate.CONTENT_FREE]
+        self.assertEqual(expected, gate.GROUP_STARTUP + gate.GROUP_STARTUP[:4] + (gate.GAMEINFO_MISSING, gate.SHUTDOWN))
+        self.assertEqual(expected[-2:], (gate.GAMEINFO_MISSING, gate.SHUTDOWN))
+        self.assertEqual(expected.count(gate.SHUTDOWN), 1)
+        self.assertEqual([name for name, _ in gate.ORDER_EVENTS[gate.CONTENT_FREE]], [gate.GAMEINFO_MISSING])
+
+    def test_the_lifecycle_start_prints_its_events_where_the_order_stage_expects_them(self) -> None:
+        gate = check_simulator_runtime
+        expected = gate.EXPECTED_EVENTS[gate.LIFECYCLE]
+        # Behind gameinfo.txt PreInit() of the inner group goes on to SetStartupInfo(), which loads
+        # the search paths: the line of the base directory is printed before PreInit() returns,
+        # that is between PREINITIALIZATION and PREINITIALIZATION complete.
+        preinit = function(self.launcher, b"bool CSourceAppSystemGroup::PreInit()\n")
+        directory = preinit.index(b"\tif ( FileSystem_SetupSteamEnvironment( steamInfo ) != FS_OK )\n\t\treturn false;\n")
+        startup_info = preinit.index(b"\tg_pEngineAPI->SetStartupInfo( info );\n")
+        self.assertLess(directory, startup_info)
+        self.assertLess(startup_info, preinit.index(b"\treturn true;\n"))
+        set_startup_info = function(self.engine_api, b"void CEngineAPI::SetStartupInfo( StartupInfo_t &info )\n")
+        self.assertIn(
+            b"\tTRACEINIT( COM_InitFilesystem( m_StartupInfo.m_pInitialMod ), COM_ShutdownFileSystem() );\n",
+            set_startup_info,
+        )
+        init_filesystem = function(self.common, b"void COM_InitFilesystem( const char *pFullModPath )\n")
+        self.assertIn(b"\tFileSystem_LoadSearchPaths( initInfo );\n", init_filesystem)
+        load = function(self.filesystem_init, b"FSReturnCode_t FileSystem_LoadSearchPaths( CFSSearchPathsInit &initInfo )\n")
+        base_dir = load.index(b'\tMsg("filesystem BaseDir: %s\\n", baseDir);\n')
+        self.assertLess(
+            load.index(b"\tFSReturnCode_t retVal = LoadGameInfoFile( initInfo.m_pDirectoryName, pMainFile, pFileSystemInfo, pSearchPaths );\n"),
+            base_dir,
+        )
+        self.assertIn(('\tMsg("' + gate.BASE_DIR_MARKER + '%s\\n", baseDir);').encode(), load)
+        # Behind the seven stages of both groups Main() of the inner group runs the engine:
+        # ModInit() creates the game window before the mod's own group runs.
+        self.assertIn(b"\treturn g_pEngineAPI->Run();\n", function(self.launcher, b"int CSourceAppSystemGroup::Main()\n"))
+        self.assertIn(b"\t\treturn RunListenServer();\n", function(self.engine_api, b"int CEngineAPI::Run()\n"))
+        listen = function(self.engine_api, b"int CEngineAPI::RunListenServer()\n")
+        mod_init = listen.index(b"\tif ( ModInit( m_StartupInfo.m_pInitialMod, m_StartupInfo.m_pInitialGame ) )\n")
+        self.assertLess(mod_init, listen.index(b"\t\tnRunResult = modAppSystemGroup.Run();\n"))
+        mod = function(self.engine_api, b"bool CEngineAPI::ModInit( const char *pModName, const char *pGameDir )\n")
+        window = mod.index(
+            b"\tif ( !videomode || !videomode->CreateGameWindow( g_pMaterialSystemConfig->m_VideoMode.m_Width, "
+            b"g_pMaterialSystemConfig->m_VideoMode.m_Height, bWindowed ) )\n"
+        )
+        self.assertLess(mod.index(b"\t// Create the game window now that we have a search path\n"), window)
+        create = function(self.getmodes, b"bool CVideoMode_Common::CreateGameWindow( int nWidth, int nHeight, bool bWindowed )\n")
+        game_window = create.index(b"        if ( !game->CreateGameWindow() )\n")
+        set_mode = create.index(b"        if ( !SetMode( GetModeWidth(), GetModeHeight(), IsWindowedMode() ) )\n")
+        graphic = create.index(b"        DrawStartupGraphic();\n")
+        self.assertLess(game_window, set_mode)
+        self.assertLess(set_mode, graphic)
+        # game is the IGame of the engine; under SDL its implementation hands the window over to the
+        # launcher manager with width and height 0, which is where CSDLMgr reports the call.
+        self.assertIn(b"extern IGame *game;\n", self.igame_h)
+        self.assertIn(b"\tvirtual bool\tCreateGameWindow( void ) = 0;\n", self.igame_h)
+        game = function(self.mainwind, b"bool CGame::CreateGameWindow( void )\n")
+        self.assertIn(b"\tif ( !g_pLauncherMgr->CreateGameWindow( windowName, windowed, 0, 0 ) )\n", game[game.index(b"#elif defined( USE_SDL )\n"):])
+        self.assertIn(b"\tvirtual bool CreateGameWindow( const char *pTitle, bool bWindowed, int width, int height ) = 0;\n", self.launcher_mgr_h)
+        self.assertIn(b"extern ILauncherMgr *g_pLauncherMgr;\n", self.launcher_mgr_h)
+        window_report = function(self.patched_sdlmgr, b"bool CSDLMgr::CreateGameWindow( const char *pTitle, bool bWindowed, int width, int height )\n")
+        self.assertIn(('Msg( "DIAG: ' + gate.GAME_WINDOW + '(%dx%d) entered\\n", width, height );').encode(), window_report)
+        # The window made, CreateGameWindow() sets the mode and draws the startup graphic: the
+        # material of the background is the first Valve content the start needs, and a missing one
+        # is an Error(), which ends the process inside Main() before any group reaches OnShutdown().
+        self.assertRegex(function(self.getmodes, b"void CVideoMode_Common::DrawStartupGraphic()\n"), rb"\n[ \t]+SetupStartupGraphic\(\);\n")
+        startup_graphic = function(self.getmodes, b"void CVideoMode_Common::SetupStartupGraphic()\n")
+        background_error = b'Error( "Can\'t find background image \'%s\'\\n", material );'
+        self.assertTrue(background_error.startswith(('Error( "' + gate.BACKGROUND_IMAGE_TEXT).encode()))
+        self.assertEqual(startup_graphic.count(background_error), 1)
+        background = startup_graphic.index(background_error)
+        self.assertLess(
+            startup_graphic.index(
+                b'm_pBackgroundTexture = LoadVTF( buf, ( aspectRatio >= 1.6f ) ? "materials/console/background01_widescreen.vtf" : "materials/console/background01.vtf" );'
+            ),
+            background,
+        )
+        self.assertEqual(expected, gate.GROUP_STARTUP + gate.GROUP_STARTUP[:4] + (gate.BASE_DIR,) + gate.GROUP_STARTUP[4:] + (gate.GAME_WINDOW, gate.BACKGROUND_IMAGE))
+        self.assertEqual(expected[11:16], (gate.BASE_DIR, "PREINITIALIZATION complete", "INITIALIZATION", "INITIALIZATION complete", gate.GAME_WINDOW))
+        self.assertEqual(expected[-2:], (gate.GAME_WINDOW, gate.BACKGROUND_IMAGE))
+        self.assertNotIn(gate.SHUTDOWN, expected)
+        # The patterns tell the lines apart in the console, and the formats above fill them: what
+        # run 50409997806 printed is what these statements print.
+        for (name, pattern), line in zip(
+            gate.ORDER_EVENTS[gate.LIFECYCLE],
+            (
+                "filesystem BaseDir: /var/mobile/Containers/Data/Application/1/Documents",
+                "DIAG: CSDLMgr::CreateGameWindow(0x0) entered",
+                "Can't find background image 'materials/console/background01_widescreen.vtf'",
+            ),
+        ):
+            with self.subTest(event=name):
+                self.assertTrue(line.startswith(pattern.search(line).group(0)), name)
+        self.assertEqual([name for name, _ in gate.ORDER_EVENTS[gate.LIFECYCLE]], [gate.BASE_DIR, gate.GAME_WINDOW, gate.BACKGROUND_IMAGE])
+
+    def test_the_device_line_is_a_printf_of_the_shader_api_the_ios_build_compiles(self) -> None:
+        # IDirect3DDevice9::Create() of the GL abstraction reports the back buffer through
+        # GLMDebugPrintf(), which is vprintf(): stdout, so the gate requires the line and does not
+        # place it among the events.
+        marker = check_simulator_runtime.DEVICE_MARKER
+        report = ('GLMDebugPrintf( "' + marker + '%u, BackBufHeight: %u, D3DFMT: %u, BackBufCount: %u, MultisampleType: %u, MultisampleQuality: %u\\n",').encode()
+        self.assertEqual(self.dxabstract.count(report), 1)
+        debug_printf = function(self.glmgr, b"void GLMDebugPrintf( const char *pMsg, ... )\n")
+        self.assertIn(b"\tvprintf( pMsg, args );\n", debug_printf)
+        self.assertNotIn(b"fprintf", debug_printf)
+        # The iOS build compiles togles/ as the library named togl: package-ipa.sh configures
+        # --togles, and the Simulator job passes the same flag (patch_ios_simulator.py, its own tests).
+        self.assertIn(b"\t--ios --togles --angle \\\n", self.package)
+        self.assertIn(b"if conf.env.TOGLES:\n\t\tprojects['game'] += ['togles']\n\telif conf.env.GL:\n\t\tprojects['game'] += ['togl']\n", self.wscript)
+        self.assertIn(b"PROJECT_NAME = 'togl'\n", self.togles_wscript)
+        self.assertIn(b"\t\t'linuxwin/dxabstract.cpp',\n\t\t'linuxwin/glentrypoints.cpp',\n\t\t'linuxwin/glmgr.cpp',\n", self.togles_wscript)
+        # The line of the run is no event of the order stage: it names none of the patterns.
+        line = marker + "1311, BackBufHeight: 603, D3DFMT: 3, BackBufCount: 1, MultisampleType: 0, MultisampleQuality: 0"
+        for profile, events in check_simulator_runtime.ORDER_EVENTS.items():
+            for name, pattern in events:
+                self.assertIsNone(pattern.search(line), (profile, name))
+        self.assertIsNone(check_simulator_runtime.APP_SYSTEM_STAGE_PATTERN.search(line))
+        self.assertEqual(check_simulator_runtime.order_events(check_simulator_runtime.LIFECYCLE, line + "\n"), [])
+
+    def test_the_background_image_error_is_printed_only_behind_a_mode_that_was_set(self) -> None:
+        # The lifecycle start of run 50409997806 ended with the background Error(). By the pinned
+        # code that line is printed only when the mode was set all the way down: the line comes
+        # behind a SetMode() of the video mode that returned true, which comes only when the
+        # material system's SetMode() did, which comes only when the shader API's did, which
+        # needs the device of the GL abstraction, which is handed out only when its Create()
+        # returned S_OK. The line IDirect3DDevice9::Create by itself proves nothing of the kind:
+        # it is printed at the entry of Create(), before the context is made.
+        gate = check_simulator_runtime
+        calls = re.findall(rb"(?m)^[ \t]+(SetupStartupGraphic|DrawStartupGraphic)\(\);\n", self.getmodes)
+        self.assertEqual(calls, [b"DrawStartupGraphic", b"SetupStartupGraphic"])
+        self.assertIn(b"    videomode = new CVideoMode_MaterialSystem;\n", self.getmodes)
+        create_window = function(self.getmodes, b"bool CVideoMode_Common::CreateGameWindow( int nWidth, int nHeight, bool bWindowed )\n")
+        refused = b"\n            return false;\n"
+        mode_set = create_window.index(b"        if ( !SetMode( GetModeWidth(), GetModeHeight(), IsWindowedMode() ) )" + refused)
+        self.assertLess(mode_set, create_window.index(b"        DrawStartupGraphic();\n"))
+        self.assertNotIn(b"SetupStartupGraphic();", create_window)
+        draw = function(self.getmodes, b"void CVideoMode_Common::DrawStartupGraphic()\n")
+        self.assertRegex(draw, rb"\n[ \t]+SetupStartupGraphic\(\);\n")
+        startup = function(self.getmodes, b"void CVideoMode_Common::SetupStartupGraphic()\n")
+        background = gate.BACKGROUND_IMAGE_TEXT.encode()
+        self.assertEqual(self.getmodes.count(background), startup.count(background))
+        self.assertEqual(startup.count(background), 2)
+        # The video mode returns true only behind materials->SetMode().
+        videomode = function(self.getmodes, b"bool CVideoMode_MaterialSystem::SetMode( int nWidth, int nHeight, bool bWindowed )\n")
+        self.assertIn(
+            b"        if ( !materials->SetMode( (void*)game->GetMainDeviceWindow(), config ) )" + refused
+            + b"\n        m_bSetModeOnce = true;\n\n        InitStartupScreen();\n        return true;\n",
+            videomode,
+        )
+        # The material system returns false when the shader API could not set the mode, and
+        # ends in true otherwise.
+        material_system = function(self.materialsystem, b"bool CMaterialSystem::SetMode( void* hwnd, const MaterialSystem_Config_t &config )\n")
+        self.assertIn(
+            b"\tbool bOk = g_pShaderAPI->SetMode( hwnd, m_nAdapter, info );\n\tif ( !bOk )\n\t\treturn false;\n",
+            material_system,
+        )
+        self.assertTrue(material_system.endswith(b"\treturn true;\n}\n"))
+        self.assertIn(b"\t\t\tTextureManager()->RestoreNonRenderTargetTextures();\n", material_system)
+        # The shader API returns false without a device or when the device could not be
+        # initialized, and ends in true otherwise.
+        shader_api = function(self.shaderapidx8, b"bool CShaderAPIDx8::SetMode( void* VD3DHWND, int nAdapter, const ShaderDeviceInfo_t &info )\n")
+        self.assertIn(
+            b"\tbool bOk = InitDevice( VD3DHWND, nAdapter, actualInfo );\n\tif ( !bOk )\n\t\treturn false;\n\n"
+            b"\tif ( !OnDeviceInit() )\n\t\treturn false;\n",
+            shader_api,
+        )
+        self.assertTrue(shader_api.endswith(b"\treturn true;\n}\n"))
+        # No device, no mode: behind the device the hardware caps are set up.
+        create_device = function(self.shaderdevicedx8, b"bool CShaderDeviceDx8::CreateD3DDevice( void* pHWnd, int nAdapter, const ShaderDeviceInfo_t &info )\n")
+        self.assertIn(
+            b"\tIDirect3DDevice9 *pD3DDevice = InvokeCreateDevice( pHWnd, nAdapter, deviceCreationFlags );\n\n"
+            b"\tif ( !pD3DDevice )\n\t\treturn false;\n",
+            create_device,
+        )
+        self.assertLess(
+            create_device.index(b"\tif ( !pD3DDevice )\n\t\treturn false;\n"),
+            create_device.index(b"\tg_pHardwareConfig->SetupHardwareCaps( info, g_ShaderDeviceMgrDx8.GetHardwareCaps( nAdapter ) );\n"),
+        )
+        invoke = function(self.shaderdevicedx8, b"IDirect3DDevice9* CShaderDeviceDx8::InvokeCreateDevice( void* hWnd, int nAdapter, DWORD deviceCreationFlags )\n")
+        self.assertIn(
+            b"\tHRESULT hr = D3D()->CreateDevice( nAdapter, devType,\n"
+            b"\t\t(VD3DHWND)hWnd, deviceCreationFlags, &m_PresentParameters, &pD3DDevice );\n\n"
+            b"\tif ( !FAILED( hr ) && pD3DDevice )\n\t\treturn pD3DDevice;\n",
+            invoke,
+        )
+        self.assertTrue(invoke.endswith(b"\treturn NULL;\n}\n"))
+        # The GL abstraction hands the device out only when its Create() returned S_OK, and
+        # Create() prints the line of the run before it makes the context, without which it
+        # returns an error.
+        create_device = function(
+            self.dxabstract,
+            b"HRESULT IDirect3D9::CreateDevice(UINT Adapter,D3DDEVTYPE DeviceType,VD3DHWND hFocusWindow,"
+            b"DWORD BehaviorFlags,D3DPRESENT_PARAMETERS* pPresentationParameters,IDirect3DDevice9** ppReturnedDeviceInterface)\n",
+        )
+        self.assertIn(b"\t*ppReturnedDeviceInterface = NULL;\n", create_device)
+        made = create_device.index(b"\t\tresult = dev->Create( &devparams );\n")
+        self.assertLess(made, create_device.index(b"\t\tif ( result == S_OK )\n\t\t{\n\t\t\t*ppReturnedDeviceInterface = dev;\n\t\t}\n"))
+        device_create = function(self.dxabstract, b"HRESULT\tIDirect3DDevice9::Create( IDirect3DDevice9Params *params )\n")
+        report = ('GLMDebugPrintf( "' + gate.DEVICE_MARKER + '%u, BackBufHeight: %u, D3DFMT: %u, BackBufCount: %u, MultisampleType: %u, MultisampleQuality: %u\\n",').encode()
+        context = device_create.index(
+            b"\tm_ctx = GLMgr::aGLMgr()->NewContext( this, &glmParams );\n"
+            b"\tif (!m_ctx)\n"
+            b"\t{\n"
+            b'\t\tGLMPRINTF(("<-X- IDirect3DDevice9::Create (error out)"));\n'
+            b"\t\treturn (HRESULT) -1;\n"
+            b"\t}\n"
+        )
+        self.assertLess(device_create.index(report), context)
+        # What the gate reads of it: the window and the background image are the last two events
+        # of the lifecycle start, behind the stages of both groups.
+        self.assertEqual(gate.EXPECTED_EVENTS[gate.LIFECYCLE][-2:], (gate.GAME_WINDOW, gate.BACKGROUND_IMAGE))
 
 
 class LaunchLifecycleFactsTest(unittest.TestCase):

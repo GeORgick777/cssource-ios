@@ -11,7 +11,7 @@
 #
 #   build-version.txt   vtool -show-build of hl2_launcher              bundle stage
 #   console.txt         stdout/stderr of the process as simctl received
-#                       them (simctl launch --console)                 angle, terminal
+#                       them (simctl launch --console)                 angle, order, terminal
 #   system-log.txt      unified log of the process (log show)          unattended start
 #   boot_diag.log       Documents/boot_diag.log of the app container   boot stage
 #   engine.log          engine.log of the run, when it was written     terminal stage
