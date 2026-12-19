@@ -254,12 +254,12 @@ jobs:
             build/phase3/simulator-runtime/logs-launch-2.txt \
             build/phase3/simulator-runtime/logs-shutdown-2.txt \
             > build/phase3/simulator-runtime/all-logs.txt
-          for marker in \
-            IOS_HOST_STARTED ENGINE_HOST_CREATED SOURCE_BOOTSTRAP_BEGIN \
-            SOURCE_APPSYSTEM_CREATE_OK SOURCE_SYSTEMS_CONNECTED SOURCE_PREINIT_OK \
-            SOURCE_INITSYSTEMS_OK SOURCE_BOOTSTRAP_COMPLETE SOURCE_SHUTDOWN_COMPLETE; do
-            grep -q "$marker" build/phase3/simulator-runtime/all-logs.txt
-          done
+          # The snapshots overlap (log show --last 2m): the later ones hold the lines of
+          # the first start too. The gate separates one session per start of the process
+          # and requires the complete chain of markers, in order, behind each of the two.
+          python3 ci/phase3-ios/check_phase3_sessions.py build/phase3/simulator-runtime \
+            --output build/phase3/simulator-runtime/session-gate.json \
+            | tee build/phase3/simulator-runtime/session-gate.txt
           xcrun simctl shutdown "$udid"
           trap - EXIT
 

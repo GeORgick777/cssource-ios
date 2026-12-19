@@ -1,0 +1,17 @@
+2026-12-18 23:11:19.779 Df CSSourceIOS[5203:4d9c] [com.apple.UIKit:KeyWindow] Window did become application key: UIWindow: 0x10350a850; contextId: 0xE6E956C2; scene identity: com.apple.frontboard.systemappservices/FBSceneManager:sceneID%3Aorg.cssource.ios-default
+2026-12-18 23:11:19.779 Df CSSourceIOS[5203:4d9c] [com.apple.UIKit:EventDeferring] [0x60000290c930] Begin local event deferring requested for token: 0x600002600ea0; environments: 1; reason: UIWindowScene: 0x103609620: Begin event deferring in keyboardFocus for window: 0x10350a850
+2026-12-18 23:11:19.783 Df CSSourceIOS[5203:4d9c] IOS_HOST_STARTED
+2026-12-18 23:11:19.784 Df CSSourceIOS[5203:4d9c] [com.apple.UIKit:Application] Deactivation reason removed: 10; deactivation reasons: 3104 -> 2080; animating application lifecycle event: 1
+2026-12-18 23:11:21.003 Df CSSourceIOS[5203:4d9c] [com.apple.KeyboardArbiter:Client] Send setDeactivating: N (-DeactivationReason:SuspendedEventsOnly)
+2026-12-18 23:11:21.003 Df CSSourceIOS[5203:4d9c] [com.apple.UIKit:Application] Deactivation reason removed: 5; deactivation reasons: 32 -> 0; animating application lifecycle event: 0
+2026-12-18 23:11:21.005 Df CSSourceIOS[5203:4d9c] ENGINE_HOST_CREATED
+2026-12-18 23:11:21.008 Df CSSourceIOS[5203:4d9c] SOURCE_BOOTSTRAP_BEGIN
+2026-12-18 23:11:21.009 Df CSSourceIOS[5203:4d9c] SOURCE_APPSYSTEM_CREATE_OK
+2026-12-18 23:11:21.009 Df CSSourceIOS[5203:4d9c] SOURCE_SYSTEMS_CONNECTED
+2026-12-18 23:11:21.010 Df CSSourceIOS[5203:4d9c] SOURCE_PREINIT_OK
+2026-12-18 23:11:21.028 Df CSSourceIOS[5203:4d9c] SOURCE_INITSYSTEMS_OK
+2026-12-18 23:11:21.047 Df CSSourceIOS[5203:4d9c] SOURCE_BOOTSTRAP_COMPLETE
+2026-12-18 23:11:21.052 Df CSSourceIOS[5203:4d9c] SOURCE_BOOTSTRAP_HOST_RETURNED_OK
+2026-12-18 23:11:21.064 A  CSSourceIOS[5203:4da4] (RunningBoardServices) didChangeInheritances
+2026-12-18 23:11:23.373 Df CSSourceIOS[5203:4d9c] SOURCE_SHUTDOWN_COMPLETE
+2026-12-18 23:11:23.374 Df CSSourceIOS[5203:4d9c] SOURCE_SHUTDOWN_HOST_RETURNED
