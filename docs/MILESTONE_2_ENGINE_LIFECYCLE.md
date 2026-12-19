@@ -1,33 +1,48 @@
 # Milestone 2: Engine lifecycle --- аудит и статус
 
-Дата: 2026-12-19. Срез: remote commit `93891c6b0dc5…` («Record the Simulator runs
-50319061312 and 50354278638 in the milestone documents»), следующая за фиксом
-re-exec `7a7a48ee…`; этот документ и перечисленное ниже сопровождение
-публикуются следующим overlay-коммитом поверх него.
+Дата: 2026-12-19. Срез: remote commit `b502f7522c7a…` («Record Simulator run
+50378640944 and the Milestone 2 audit»). На нём выполнены push-run'ы Audit
+`50407561861`, renderer `50407561899` и Phase 3 `50407562004` (все success,
+2026-12-18 23:07–23:23 UTC) и dispatch `50409997806` (`simulator=true`,
+2026-12-18 23:24:39 -- 2026-12-19 00:03:38 UTC, success): job `simulator-runtime`
+(`155540578217`) сделал оба старта схемы M2-G1/G2, каждый gate --- PASSED по
+критериям commit'а `b502f752…`. Этот документ публикуется следующим
+overlay-коммитом поверх `b502f752…`.
 
-Статус M2: **НЕ ЗАВЕРШЁН**. Gate M2-G0 пройден в Simulator (dispatch
-`50378640944` на `93891c6b…`): процесс доходит до `LauncherMain()`, launcher
-грузит граф AppSystem и проходит стадию `CONNECTION`; старт останавливается на
-первом требовании `gameinfo.txt` (`PreInit()`), после чего процесс остаётся
-живым. Сделано после этого прогона и покрыто тестами локально, но в Simulator
-**NOT TESTED**: завершение процесса после `launchermain()`, пропуск message box
-на unattended-старте, маркеры fatal-путей и двухпрогонная схема gate M2-G1/G2
-с собственным `gameinfo.txt`. Порядок освобождения, повторный запуск и
-pause/resume ниже подтверждены чтением исходников pinned upstream
-(`efda7d36c57215bcb0f1e676341e77c448b91a90`), а не выполнением.
+Статус M2: **НЕ ЗАВЕРШЁН** --- M2-G3/G4 блокированы игровыми данными
+пользователя. Проверено в Simulator run `50409997806`:
+
+- content-free старт (без `gameinfo.txt`): процесс доходит до `LauncherMain()`,
+  грузит граф AppSystem, внешняя группа проходит все семь стадий, внутренняя
+  --- четыре, до отказа `PreInit()`; процесс завершается сам
+  (`steamApplication.Run() returned -1`, `LauncherMain() returned 0`), crash
+  report'ов нет;
+- lifecycle-старт (собственный `gameinfo.txt`): внутренняя группа проходит
+  `PreInit()` и `InitSystems()` (`Init()` всех систем), `ModInit()` создаёт
+  игровое окно, `materials->SetMode()` возвращает `true` --- устройство ToGLES
+  создано (доказательство --- раздел 7.2); движок завершает процесс через
+  `Error()` на первом требовании Valve-контента (`Can't find background image
+  …`), crash report'ов нет.
+
+Сделано после этого прогона и покрыто тестами локально, но в Simulator и в CI
+**NOT TESTED** до следующего push: стадия `order` Simulator gate (полная
+последовательность стадий и событий консоли; ожидания привязаны к исходникам
+pin'а), gate двух сессий Phase 3, unit-тесты в CI. Освобождение после `Main()`,
+повторный запуск внутри процесса и pause/resume подтверждены чтением исходников
+pinned upstream (`efda7d36c57215bcb0f1e676341e77c448b91a90`), а не выполнением.
 
 ## 1. Критерии и статус
 
 | Критерий | Статус | Основание |
 |---|---|---|
 | C++ runtime линкуется | **VERIFIED** | все модули движка слинкованы без ошибок в run `50276074837` (`hl2`, 2207/2207 задач waf) и `50280717009` (`cstrike`, 2275/2275); 29 Mach-O в IPA; IPA собран для device и Simulator |
-| Реальный главный цикл, не заглушка | **NOT TESTED** | код цикла входит в IPA (`hl2_launcher`, `liblauncher.dylib`, `libengine.dylib`); в Simulator run `50378640944` (dispatch на `93891c6b…`) процесс дошёл до `LauncherMain()` и `steamApplication.Run()` (gate M2-G0, `boot 20/20`), старт остановлен на отсутствии `hl2/gameinfo.txt`; `InitSystems()`, `ModInit()` и `CEngineAPI::MainLoop()` не выполнялись |
-| Порядок инициализации и освобождения | **PARTIAL** | порядок upstream не патчится (диагностические `Msg()` вызовов не меняют); для группы из двух AppSystem (`EngineHost`) VERIFIED в Simulator run `48989373764`; для графа движка в run `50378640944` VERIFIED до отказа `PreInit()`: маркеры `AppSystem stage=CONNECTION` → `CONNECTION complete` → `PREINITIALIZATION`, затем `SHUTDOWN`; `InitSystems()`, `ModInit()` и освобождение после `Main()` --- NOT TESTED |
-| Ошибки частичной инициализации | **NOT TESTED** | разбор в разделе 4; первый случай (нет `gameinfo.txt`) наблюдён в Simulator run `50378640944`: нефатальный путь, процесс остаётся живым до `simctl terminate`; закрытие разрыва реализовано (`patch_ios_exit_after_launcher.py`, `patch_ios_fatal_error_markers.py`), в Simulator NOT TESTED |
-| Повторный запуск | **NOT TESTED** | разбор в разделе 5; на уровне процесса VERIFIED только для Phase 3 host (две сессии в одном Simulator, run `48989373764`) |
+| Реальный главный цикл, не заглушка | **NOT TESTED** | код цикла входит в IPA (`hl2_launcher`, `liblauncher.dylib`, `libengine.dylib`); в Simulator run `50409997806` (dispatch на `b502f752…`) lifecycle-старт прошёл `LauncherMain()` → `steamApplication.Run()` → `OnStartup()` обеих групп до `INITIALIZATION complete` → `Main()` → `CEngineAPI::Run()` → `RunListenServer()` → `ModInit()` и остановлен `Error()` в `SetupStartupGraphic()`; `CModAppSystemGroup::Run()` (нужны client/server DLL игры) и `CEngineAPI::MainLoop()` не выполнялись |
+| Порядок инициализации и освобождения | **PARTIAL** | порядок upstream не патчится (диагностические `Msg()` вызовов не меняют); для группы из двух AppSystem (`EngineHost`) VERIFIED в Simulator run `48989373764`; для графа движка VERIFIED в Simulator run `50409997806` по `engine.log` обоих стартов: content-free --- семь стадий внешней группы, `CREATION` → `CONNECTION` → `CONNECTION complete` → `PREINITIALIZATION` внутренней и один `SHUTDOWN` внешней; lifecycle --- семь и семь стадий, без `SHUTDOWN`; `InitSystems()` выполнен (`INITIALIZATION complete`). Полный порядок в консоли (стадии, `filesystem BaseDir:`, игровое окно, `Error()`) требует стадия `order` gate'а --- в CI NOT TESTED; освобождение после `Main()` --- NOT TESTED (нужны игровые библиотеки) |
+| Ошибки частичной инициализации | **PARTIAL** | разбор в разделе 4; оба пути наблюдены в Simulator run `50409997806`: нефатальный (content-free: процесс завершился сам, `LauncherMain() returned 0 after steamApplication.Run() returned -1`) и фатальный через `Error()` обработчика launcher'а (lifecycle: `Error() ends the process: Can't find background image …`; message box старт не держит); crash report'ов нет в обоих стартах. NOT TESTED: путь `Sys_Error()` движка (`_exit( 100 )`), освобождение после `Main()` |
+| Повторный запуск | **NOT TESTED** | разбор в разделе 5; на уровне процесса VERIFIED только для Phase 3 host (две сессии в одном Simulator: runs `48989373764` и `50407562004`) |
 | pause/resume | **NOT TESTED** | разбор в разделе 6 |
-| Regression-тесты | **VERIFIED** | 207 тестов `ci/phase3-ios` проходят локально (0 skipped); в CI unit-тесты не запускаются |
-| CI без ложноположительных результатов | **PARTIAL** | gate M1B-C судит только по маркерам, которые печатает pinned код или патчи; Phase 3 gate проверяет наличие маркеров, но не их порядок; код завершения движка не является вердиктом, пока exit-патч не проверен прогоном |
+| Regression-тесты | **VERIFIED** | 282 теста `ci/phase3-ios` проходят локально на Windows и на Linux (WSL), 0 skipped; в CI --- Linux-job `.github/workflows/ios-phase3-unit-tests.yml`, в GitHub Actions NOT TESTED до push |
+| CI без ложноположительных результатов | **PARTIAL** | Simulator gate судит по маркерам pinned кода и патчей, а не по коду завершения; этап `exit` обоих профилей VERIFIED в run `50409997806`; Phase 3 gate требует две упорядоченные сессии по 11 маркеров и стадия `order` Simulator gate требует полную цепочку консоли --- оба в CI NOT TESTED до push; `console_exit_status=0` в обоих стартах --- статус `simctl`, код завершения процесса нигде не зафиксирован |
 
 ## 2. Реальный lifecycle pinned upstream (VERIFIED по исходникам)
 
@@ -150,8 +165,8 @@ CEngineAPI::Run()                             :1877  → RunListenServer() на 
 |---|---|---|
 | `ci/phase3-ios/EngineHost.cpp` (148 строк) + `ios/CSSourceIOS/AppDelegate.mm` | `CEngineAppSystemGroup : CAppSystemGroup` из двух AppSystem (vstdlib, filesystem); `CSSEngineHostStart/Stop/LastError`; `Main()` возвращает 0 | Это bootstrap-граница Phase 3, не главный цикл движка. VERIFIED в Simulator: run `48989373764`, две сессии, маркеры от `IOS_HOST_STARTED` до `SOURCE_SHUTDOWN_COMPLETE` |
 | `ci/phase3-ios/engine_core_bootstrap_probe.cpp` | то же без UIKit, `main()` для Simulator-прогона macOS | VERIFIED (линковка и прогон, run `48989373764`) |
-| `ci/phase3-ios/apply_phase3_patches.py` | диагностические `Msg()`/`os_log` в переходы стадий `CAppSystemGroup` (применяется в обеих job renderer workflow; те же маркеры `[cssource] AppSystem stage=` видны в консоли run `50378640944`) | порядок вызовов не меняет |
-| `hl2_launcher` + dylib движка (renderer workflow; 29 Mach-O в IPA вместе с `SDL2` и двумя ANGLE frameworks) | настоящий цикл из раздела 2 | собран (M1B-B VERIFIED); выполнялся в Simulator (run `50378640944`) до `PreInit()` внутренней группы --- главный цикл не выполнялся |
+| `ci/phase3-ios/apply_phase3_patches.py` | диагностические `Msg()`/`os_log` в переходы стадий `CAppSystemGroup` (применяется в обеих job renderer workflow; те же маркеры `[cssource] AppSystem stage=` видны в консоли run `50378640944` и в `engine.log` обоих стартов run `50409997806` --- 12 и 14 строк) | порядок вызовов не меняет |
+| `hl2_launcher` + dylib движка (renderer workflow; 29 Mach-O в IPA вместе с `SDL2` и двумя ANGLE frameworks) | настоящий цикл из раздела 2 | собран (M1B-B VERIFIED); выполнялся в Simulator: run `50378640944` --- до `PreInit()` внутренней группы, процесс завершён скриптом; run `50409997806` --- оба старта до конца: content-free до `PreInit()` с завершением процессом, lifecycle через `InitSystems()` и `ModInit()` до `Error()` в `SetupStartupGraphic()`; `CEngineAPI::MainLoop()` не выполнялся |
 | `Bridge/EngineBridge.h/.mm`, `@interface EngineBridge` | интерфейс из `PROJECT_PLAN.md` §4.1–4.2 | не реализован; файлов в репозитории нет |
 
 `EngineHost` не заменяет цикл движка и не должен им считаться: `Main()` там
@@ -175,7 +190,15 @@ Upstream различает два пути отказа, и только оди
 `Sys_Error_Internal()` пропускается), а `patch_ios_unattended.py` при заданном
 `IOS_AUTOSTART_ARGS` возвращает управление и из `UIKit_ShowMessageBox()`
 vendored SDL 2.0.17, так что `SDL_ShowSimpleMessageBox()` не крутит главный
-поток в alert'е. Оба механизма в Simulator NOT TESTED. Обработчик launcher'а
+поток в alert'е. Второй механизм (пропуск message box внутри SDL) **VERIFIED в
+Simulator** run `50409997806`: lifecycle-старт с `-nomessagebox -nominidumps
+-profile` дошёл до `Error()` на пути launcher'а --- gate читает `Error() ends
+the process: Can't find background image
+'materials/console/background01_widescreen.vtf'` --- и процесс завершился сам
+(`wait ended after 15s: the process ended`, crash report'ов нет). Первый
+(ветка `-nomessagebox` в `Sys_Error_Internal()`) NOT TESTED: в этих стартах
+`Error()` попадал в обработчик launcher'а (маркер `Error() ends the process`
+печатает только он), обработчик движка не достигнут. Обработчик launcher'а
 (`LauncherDefaultSpewFunc`, `launcher.cpp:224–229`) `-nomessagebox` не
 проверяет: для `SPEW_ERROR` он идёт в `SDL_ShowSimpleMessageBox()` напрямую и
 завершает процесс лишь после возврата из него, поэтому на пути launcher'а
@@ -194,17 +217,17 @@ vendored SDL 2.0.17, так что `SDL_ShowSimpleMessageBox()` не крути�
 обязательные интерфейсы, `sys_dll2.cpp:1026–1030`),
 `CAppSystemGroup::Run()` возвращает −1 без `OnShutdown()` (раздел 2.4),
 `LauncherMain()` выходит из цикла, `launchermain()` возвращает код в `SDL_main`.
-Дальше процесс **не завершается**: `SDLUIKitDelegate postFinishLaunch`
-(`thirdparty/SDL-src/src/video/uikit/SDL_uikitappdelegate.m:341–361`) вызывает
-`SDL_main` и не делает `exit` (вызов закомментирован). Итог --- живой процесс с
-загруженными dylib, без окна движка и без возможности запуститься снова.
+Без exit-патча процесс дальше **не завершается**: `SDLUIKitDelegate
+postFinishLaunch` (`thirdparty/SDL-src/src/video/uikit/SDL_uikitappdelegate.m:341–361`)
+вызывает `SDL_main` и не делает `exit` (вызов закомментирован): живой процесс с
+загруженными dylib, без окна движка и без возможности запуститься снова. Это был
+разрыв M2 (на desktop launcher после отказа завершает процесс, на iOS с SDL
+2.0.17 свойство потеряно); после штатного выхода из цикла (`quit`) происходило
+то же: `LauncherMain()` вернулся, процесс жив. С exit-патчем процесс завершает
+stub (ниже, «Решение»).
 
-Это разрыв M2: на desktop launcher после отказа завершает процесс, на iOS с
-SDL 2.0.17 это свойство потеряно. То же самое происходит после штатного выхода из
-цикла (`quit`): `LauncherMain()` вернулся, процесс жив.
-
-Первый конкретный случай --- старт без `gameinfo.txt` (наблюдён в Simulator,
-run `50378640944`).
+Первый конкретный случай --- старт без `gameinfo.txt` (наблюдён в Simulator:
+run `50378640944` без exit-патча, run `50409997806` с ним).
 `CSteamApplication::Create()` (`appframework/posixapp.cpp:107`) ставит
 `FileSystem_SetErrorMode( FS_ERRORMODE_NONE )` до `PreInit()`, поэтому
 `SetupFileSystemError()` (`public/filesystem_init.cpp:406–428`) ограничивается
@@ -219,9 +242,10 @@ terminating it`); `console_exit_status=0` --- статус `simctl` после t
 не код движка. По коду (`AppSystemGroup.cpp:374–376`) `steamApplication.Run()`
 возвращает −1, а `LauncherMain()` выходит из цикла и завершается безусловным
 `return 0;` (`launcher.cpp:1655`): код завершения 0 не отличает неудачный старт
-от штатного выхода. Значение `nRetval`, напечатанное в `boot_diag.log` этого
-прогона, в сохранённом job log не приводится (gate печатает только счётчик
-маркеров) --- UNKNOWN.
+от штатного выхода. В run `50378640944` значение `nRetval` в сохранённом job log
+не приводилось (gate печатал только счётчик маркеров); в run `50409997806` этап
+`exit` gate его называет: `steamApplication.Run() returned -1`, `LauncherMain()
+returned 0`.
 
 Освобождение на этом пути (VERIFIED по коду, согласуется с прогоном):
 внутренняя группа выходит из `Run()` с −1 и **без** `OnShutdown()`, то есть
@@ -237,10 +261,14 @@ terminating it`); `console_exit_status=0` --- статус `simctl` после t
 Это восстанавливает семантику upstream («движок остановился --- процесс
 завершился») и делает повторный запуск на уровне процесса честным; тем же способом
 процесс завершает кнопка «Exit» самого порта (`Launchdiag.m:210–214`). Патч применяют
-оба iOS-build renderer workflow. Статус: реализовано, 19 regression-тестов
-(`test_ios_exit_after_launcher.py`); в Simulator --- NOT TESTED. Проверяемые
-признаки: маркер с кодом в `boot_diag.log`, в `run.txt` --- `the process had
-ended before simctl terminate` (а не `terminating it`), crash report отсутствует.
+оба iOS-build renderer workflow. Статус: 19 regression-тестов
+(`test_ios_exit_after_launcher.py`); **VERIFIED в Simulator** run `50409997806`
+(content-free-старт): gate прочитал `the process ended by itself:
+LauncherMain() returned 0 after steamApplication.Run() returned -1`, в `run.txt`
+--- `the process had ended before simctl terminate`, crash report'ов нет.
+`exit()` после возврата `launchermain()` не завис: процесс завершился, не дойдя
+до `simctl terminate`. Код 0 --- тот, что возвращает `LauncherMain()`
+(безусловный `return 0`), а не признак успешного старта: gate судит по маркерам.
 
 Фатальные пути по умолчанию не оставляют текста: `Sys_Error()` пишет в stderr
 только при `developer != 0`, затем показывает message box (пока нет
@@ -255,7 +283,11 @@ ended before simctl terminate` (а не `terminating it`), crash report отсу
 `BOOTDIAG2( "Error() ends the process: %s", pMsg )` в
 `LauncherDefaultSpewFunc()`. Маркеры `boot_diag.log`: `Sys_Error: `, `Sys_Exit: `,
 `Error() ends the process: `. 20 regression-тестов
-(`test_ios_fatal_error_markers.py`); в Simulator --- NOT TESTED.
+(`test_ios_fatal_error_markers.py`). Маркер `Error() ends the process: `
+**VERIFIED в Simulator** run `50409997806` (lifecycle-старт): `Error() ends the
+process: Can't find background image
+'materials/console/background01_widescreen.vtf'`; маркеры `Sys_Error: ` и
+`Sys_Exit: ` --- NOT TESTED (обработчик движка в этих стартах не достигнут).
 
 ## 5. Повторный запуск
 
@@ -275,7 +307,9 @@ ended before simctl terminate` (а не `terminating it`), crash report отсу
 **На уровне процесса.** iOS завершает процесс и запускает приложение заново;
 движок об этом не знает. Для Phase 3 host это VERIFIED: в run `48989373764`
 приложение установлено, запущено, остановлено и запущено повторно, обе сессии
-дали полный набор маркеров.
+дали полный набор маркеров; то же в run `50407562004` (push на `b502f752…`;
+строки обеих сессий --- fixture `ci/phase3-ios/fixtures/phase3-simulator/session-1.txt`
+и `session-2.txt`, по 11 маркеров).
 
 **Повторный вызов `LauncherMain()` в том же процессе** (так работал бы
 `EngineBridge` `startWithGameDataPath:` после `stop`) --- это не путь upstream:
@@ -361,16 +395,19 @@ UIKit callback'и до `SDL_PollEvent` в реальном запуске. Вв�
 
 | Gate | Что подтверждает | Где | Статус |
 |---|---|---|---|
-| M2-G0 | процесс доходит до `LauncherMain()`; `Create()` грузит граф AppSystem, `SetShaderAPI` выполняется | Simulator, без контента | **VERIFIED** --- run `50378640944` (dispatch на `93891c6b…`): gate PASSED, `boot 20/20`, `angle 34/34`; старт останавливается на `PreInit()` (нет `hl2/gameinfo.txt`), процесс остаётся живым |
-| M2-G1 | `PreInit()` проходит с собственным минимальным `gameinfo.txt` (только search paths, без Valve-контента); `InitSystems()` выполняет `Init()` всех систем по порядку; `ModInit()` создаёт окно | Simulator, без Valve-контента | Схема реализована, в Simulator **NOT TESTED**: второй старт в job `simulator-runtime` получает `GAMEINFO_FILE` (fixture `ci/phase3-ios/fixtures/hl2/gameinfo.txt` --- авторский файл проекта, 816 байт, без AppID и игровых данных) и `-gl_dump_strings -nomessagebox -nominidumps -profile`; gate --- `--profile lifecycle`, этап `gameinfo` требует маркер `filesystem BaseDir: ` и отсутствие terminal-сообщения |
-| M2-G2 | отказ без `Error()` завершает процесс кодом `LauncherMain()`; отказ с `Error()` даёт `_exit( 100 )`; crash report отсутствует в обоих случаях; стадии освобождения `OnShutdown()` идут в ожидаемом порядке | Simulator | Схема реализована, в Simulator **NOT TESTED**: этап `exit` обоих профилей (content-free: процесс завершился сам, `steamApplication.Run() returned -1`, код `launchermain()` записан, fatal-маркеров нет; lifecycle: процесс завершился сам с fatal-маркером либо с кодом `launchermain() != 0`; возврат 0 без fatal-маркера --- FAIL, потому что неудачный `ModInit()` возвращает `RUN_OK`, `sys_dll2.cpp:1808–1834`). Порядок стадий освобождения gate пока приводит в отчёте, но не требует: ожидаемая цепочка фиксируется по факту первого lifecycle-прогона |
+| M2-G0 | процесс доходит до `LauncherMain()`; `Create()` грузит граф AppSystem, `SetShaderAPI` выполняется | Simulator, без контента | **VERIFIED** --- run `50378640944` (dispatch на `93891c6b…`): gate PASSED, `boot 20/20`, `angle 34/34`; повторён в обоих стартах run `50409997806` (dispatch на `b502f752…`): `boot 20/20`, `angle 34/34`, и с exit-патчем процесс больше не остаётся живым |
+| M2-G1 | `PreInit()` проходит с собственным минимальным `gameinfo.txt` (только search paths, без Valve-контента); `InitSystems()` выполняет `Init()` всех систем по порядку; `ModInit()` создаёт окно | Simulator, без Valve-контента | **VERIFIED в Simulator** run `50409997806`, lifecycle-старт: `gameinfo PASS  filesystem BaseDir: …/Documents` (fixture `ci/phase3-ios/fixtures/hl2/gameinfo.txt` --- авторский файл проекта, 816 байт, без AppID и игровых данных; аргументы `-gl_dump_strings -nomessagebox -nominidumps -profile`), в `engine.log` --- `INITIALIZATION complete` внутренней группы, в консоли --- `DIAG: CSDLMgr::CreateGameWindow(0x0) entered` и `IDirect3DDevice9::Create: BackBufWidth: 1311, BackBufHeight: 603`; `game->CreateGameWindow()` и `materials->SetMode()` вернули `true` (доказательство по коду pin'а --- раздел 7.2). Gate судил по критериям commit'а `b502f752…` (без стадии `order`); полный порядок стадий и событий в консоли требует стадия `order` --- в CI NOT TESTED |
+| M2-G2 | отказ без `Error()` завершает процесс кодом `LauncherMain()`; отказ с `Error()` завершает процесс; crash report отсутствует в обоих случаях; стадии освобождения `OnShutdown()` идут в ожидаемом порядке | Simulator | **PARTIAL --- VERIFIED в Simulator** run `50409997806`: content-free --- `exit PASS the process ended by itself: LauncherMain() returned 0 after steamApplication.Run() returned -1`, fatal-маркеров нет; lifecycle --- `exit PASS the process ended by itself: Error() ends the process: Can't find background image '…'`; crash report'ов нет в обоих стартах (`stability PASS`). NOT TESTED: путь `Sys_Error()` движка (`_exit( 100 )`; в обоих стартах `Error()` обрабатывает launcher) и освобождение после `Main()` (нужны игровые библиотеки): внутренняя группа в `OnShutdown()` не входила ни в одном старте --- в content-free один `SHUTDOWN` внешней группы, в lifecycle ни одного |
 | M2-G3 | `MainLoop()` крутится; `_restart` проходит полный цикл освобождения и повторной инициализации в том же процессе (два входа в `Create()`); повторный запуск процесса даёт вторую полную сессию | Simulator + игровые библиотеки | BLOCKED: нужны игровые данные пользователя; в CI их нет |
 | M2-G4 | потеря фокуса и возврат: `CGame::AppActivate( false )` / `( true )` в логе, кадры остановились и возобновились, EGL context жив после возврата | Simulator | NOT STARTED, зависит от M2-G3 |
 | M2-G5 | то же на физическом iPhone | device | BLOCKED: signing/provisioning недоступны |
 
 M2-G1 и M2-G2 --- это же вход M3 («Source Renderer init»): `ModInit()` создаёт
-окно и EGL context, `materials->SetMode` --- shader device. Первый кадр Source
-(M3) зависит от M2-G3 так же, как и цикл кадров.
+окно, `materials->SetMode` --- устройство ToGLES с его `GLMContext`. В run
+`50409997806` этот вход пройден до созданного устройства (`materials->SetMode()`
+вернул `true`, раздел 7.2), дальше старт остановлен первым требованием
+Valve-контента. Первый кадр Source (M3) зависит от M2-G3 так же, как и цикл
+кадров.
 
 ### 7.1. Где открывается `gameinfo.txt` и что за ним (VERIFIED по коду pin'а)
 
@@ -402,52 +439,201 @@ M2-G1 и M2-G2 --- это же вход M3 («Source Renderer init»): `ModInit(
   `ModInit()` оставляет `nRunResult = RUN_OK` (`sys_dll2.cpp:1808–1834`), поэтому
   `LauncherMain()` возвращает 0 и старт, который не состоялся, выглядит как
   штатный выход --- gate lifecycle-профиля не принимает 0 без fatal-маркера.
-- UNKNOWN до первого lifecycle-прогона: где именно остановится старт, чем
-  завершится процесс и не зависнет ли `exit()` в деструкторах загруженных dylib.
+- За игровым окном (`CVideoMode_Common::CreateGameWindow()`,
+  `engine/sys_getmodes.cpp`: `game->CreateGameWindow()` `:631` → `SetMode()`
+  `:640` → `DrawStartupGraphic()` `:662`) движок рисует стартовую заставку:
+  `SetupStartupGraphic()` (`:782`) ищет `materials/console/background01.vtf`
+  или `background01_widescreen.vtf` (при aspect ratio ≥ 1.6) и вызывает
+  `Error( "Can't find background image '%s'\n", material );` (`:815`; вторая
+  проверка `:828`). Это первое требование Valve-контента за устройством.
+- По факту lifecycle-прогона run `50409997806`: старт остановился именно здесь;
+  текст `Error()` записан обработчиком launcher'а, процесс завершился сам без
+  crash report (по коду за message box стоит `_exit( 1 )`; сам код завершения
+  процесса не зафиксирован). `exit()` в деструкторах загруженных dylib в этом
+  старте не вызывался; в content-free-старте `exit()` кода `launchermain()` (0)
+  выполнен без зависания (раздел 4).
+
+### 7.2. Run `50409997806`: что показали два старта (VERIFIED по журналу job'а)
+
+Dispatch `simulator=true` на `b502f752…`, job `simulator-runtime` `155540578217`
+(13 шагов из 13), Simulator runtime `com.apple.CoreSimulator.SimRuntime.iOS-26-2`,
+устройство `iPhone 17`, iOS SDK
+18.5, `minos 14.0`. Артефакт job'а (≈30 МБ) скачать не удалось (`gh run download`
+--- сетевой таймаут), поэтому полные `console.txt` недоступны: консоль известна
+последними 60 строками каждого старта, стадии --- по `engine.log` с метками
+времени.
+
+| | content-free | lifecycle |
+|---|---|---|
+| Аргументы | `-gl_dump_strings` | `-gl_dump_strings -nomessagebox -nominidumps -profile` |
+| Fixture | нет | `hl2/gameinfo.txt`, sha256 `2b426195…`, 816 байт |
+| `launch_started` | 2026-12-18 23:57:01 | 2026-12-19 00:02:18 |
+| Unattended-старт | 23:58:21.252, pid 45586 | 00:02:20.735, pid 51526 |
+| Ожидание | `wait ended after 90s: the process ended` | `wait ended after 15s: the process ended` |
+| Gate (критерии `b502f752…`) | PASSED: `boot 20/20`, `angle 34/34`, `terminal PASS`, `exit PASS`, `stability PASS` | PASSED: `boot 20/20`, `angle 34/34`, `gameinfo PASS`, `exit PASS`, `stability PASS` |
+| `exit` | `LauncherMain() returned 0 after steamApplication.Run() returned -1` | `Error() ends the process: Can't find background image 'materials/console/background01_widescreen.vtf'` |
+| Стадии в `engine.log` | внешняя группа: семь (`[7.3885]`–`[7.3886]`); внутренняя: `CREATION [7.3886]`, `CONNECTION [7.3891]`, `CONNECTION complete [7.3892]`, `PREINITIALIZATION [7.3892]`; `SHUTDOWN [7.3902]` | внешняя: семь (`[7.9295]`–`[7.9296]`); внутренняя: `CREATION [7.9297]`, `CONNECTION [7.9312]`, `CONNECTION complete [7.9313]`, `PREINITIALIZATION [7.9313]`, `PREINITIALIZATION complete [8.9580]`, `INITIALIZATION [8.9580]`, `INITIALIZATION complete [9.0234]`; `SHUTDOWN` нет |
+| Хвост консоли | `stage=CONNECTION` → `Can't find module - video_quicktime` / `video_bink` → `stage=CONNECTION complete` → `stage=PREINITIALIZATION` → жалоба о `gameinfo.txt` (две строки) → `stage=SHUTDOWN` | `Requested non-existent write path MOD!` ×48 → `stage=INITIALIZATION complete` → `DIAG: CSDLMgr::CreateGameWindow(0x0) entered` → `IDirect3DDevice9::Create: BackBufWidth: 1311, BackBufHeight: 603, D3DFMT: 3, BackBufCount: 1, …` → `GL sampler object usage: DISABLED` → `CTexture::LoadTextureBitsFromFile couldn't find …` ×3 (`materials/debug/debugluxelsnoalpha.vtf`, `materials/dev/identitylightwarp.vtf`, `materials/engine/normalizedrandomdirections2d.vtf`) → `Can't find background image …` |
+| Crash report'ы | 0 | 0 |
+
+Что из этого следует:
+
+- exit-патч, fatal-маркер обработчика launcher'а и пропуск message box
+  работают в реальном процессе (раздел 4);
+- `Init()` всех AppSystem внутренней группы вернул `INIT_OK`: за
+  `INITIALIZATION complete` группа вошла в `Main()`, а `Run()` входит в `Main()`
+  только при стадии ошибки `NONE`;
+- игровое окно создано, и `materials->SetMode()` вернул `true`, то есть
+  устройство ToGLES создано. Консоль даёт вход в цепочку: `DIAG:
+  CSDLMgr::CreateGameWindow(0x0) entered`, затем `IDirect3DDevice9::Create:
+  BackBufWidth: 1311, BackBufHeight: 603, D3DFMT: 3, BackBufCount: 1` (строка
+  печатается в начале `IDirect3DDevice9::Create()`,
+  `togles/linuxwin/dxabstract.cpp:2304` --- до создания контекста, сама по себе
+  ничего не доказывает) и `GL sampler object usage: DISABLED` (конструктор
+  `GLMContext`, `glmgr.cpp:2397`). Результат доказывает текст `Error()`:
+  `Can't find background image '` печатают только две инструкции
+  `SetupStartupGraphic()` (`engine/sys_getmodes.cpp:815`, `:828`), а туда
+  приходят только после `CVideoMode_Common::CreateGameWindow()` `:640–642` →
+  `CVideoMode_MaterialSystem::SetMode()` `:2446–2449`, который возвращает `false`
+  при отказе `materials->SetMode()`; тот возвращает `false` при отказе
+  `g_pShaderAPI->SetMode` (`materialsystem/cmaterialsystem.cpp:1291–1293`), а
+  `CShaderAPIDx8::SetMode()` (`shaderapidx9/shaderapidx8.cpp:2460–2465`) ---
+  без устройства или при отказе `OnDeviceInit()`; `CShaderDeviceDx8::
+  CreateD3DDevice()` возвращает `false` без устройства
+  (`shaderdevicedx8.cpp:2327–2330`), а ToGLES выдаёт устройство только при
+  `IDirect3DDevice9::Create()` → `S_OK` (`IDirect3D9::CreateDevice`,
+  `dxabstract.cpp:1798–1802`), то есть после `GLMgr::NewContext()` (`:2379`) и
+  созданного и привязанного default render target. Тем же путём выполнены
+  `g_pHardwareConfig->SetupHardwareCaps()` (`shaderdevicedx8.cpp:2414`),
+  `OnDeviceInit()`, стандартные render targets и
+  `RestoreNonRenderTargetTextures()` (`cmaterialsystem.cpp:1302–1313`).
+  Цепочка закреплена тестом
+  `test_ios_unattended.py::GateMarkerSourceTest::test_the_background_image_error_is_printed_only_behind_a_mode_that_was_set`.
+  Не выполнено: сам `SetupStartupGraphic()` (остановлен на поиске материала
+  заставки), кадр, `CEngineAPI::MainLoop()`. Происхождение размера back buffer
+  1311×603 --- UNKNOWN (скрытое окно launcher-этапа --- 1280×720). Три строки
+  `CTexture::LoadTextureBitsFromFile couldn't find …` --- отсутствующие VTF
+  (`debug/debugluxelsnoalpha`, `dev/identitylightwarp`,
+  `engine/normalizedrandomdirections2d`); объекты этих текстур создаёт
+  `CTextureManager::Init()` (`texturemanager.cpp:1563–1574`, вызывается из
+  `CMaterialSystem::Init()`), но файл читается только при `Download()` с
+  устройством (`CanDownloadTextures()` → `IsActive()` → `g_pD3DDevice != NULL`,
+  `ctexture.cpp:2333`, `shaderapidx8.cpp:2048–2054`, `shaderdevicedx8.h:370`;
+  указатель ставится в `CreateD3DDevice()`, `shaderdevicedx8.cpp:2338`), поэтому
+  при `Init()` системы этих строк быть не могло: они напечатаны уже после
+  создания устройства. Порядок строк (`debug`, `dev`, `engine`) совпадает с
+  проходом по `m_TextureList` (`CUtlDict`) в `RestoreNonRenderTargetTextures()`
+  (`texturemanager.cpp:1853`, `cmaterialsystem.cpp:1313`) --- LIKELY, другие
+  вызовы `Download()` до `Error()` не исключены. Старт они не остановили:
+  `GetFileHandle()` печатает строку и возвращает `false` (`ctexture.cpp:3897`),
+  текстура получает error-биты (`HandleFileLoadFailedTexture()`);
+- освобождение не выполнялось ни в одном старте: внутренняя группа не входит в
+  `OnShutdown()` (content-free --- отказ `PreInit()`; lifecycle --- `Error()`
+  внутри `Main()`), внешний `SHUTDOWN` есть только в content-free;
+- timestamped-лог lifecycle-старта (`-profile`) согласуется с порядком кода:
+  `[7.9313] PREINITIALIZATION` → `8.3332 Steam3Client().Activate()` → `8.3334
+  COM_InitFilesystem( m_StartupInfo.m_pInitialMod )` → `[8.9580]
+  PREINITIALIZATION complete`.
+
+UNKNOWN после этого run'а: природа ≈80 с между `launch_started` 23:57:01 и
+unattended-стартом 23:58:21 в content-free-старте (в lifecycle-старте --- 2.7 с;
+LIKELY --- первый запуск после установки на «прогреваемом» Simulator'е: amfid в
+это время оценивал системные демоны, `host-system-log.txt`); связь
+`console_exit_status=0` с кодом завершения процесса (в lifecycle-старте процесс
+должен завершиться `_exit( 1 )`, статус `simctl` --- всё равно 0);
+`Unbalanced calls to begin/end appearance transitions` после `stage=SHUTDOWN` в
+run `50378640944`.
+
+### 7.3. Стадия `order` gate (реализована, в CI NOT TESTED)
+
+По фактам run `50409997806` `check_simulator_runtime.py` получил в каждом
+профиле стадию `order`: консоль (`console.txt` --- stdout/stderr процесса,
+`simctl launch --console`) должна содержать строго этот список имён событий
+по порядку и без пропусков; строки без дедупликации, `\r\n` допустим, поиск ---
+внутри строки. Отчёт хранит `expected`, `events` и `first_difference`
+(позиция, ожидаемое и найденное).
+
+- content-free (13): семь стадий внешней группы, `CREATION`, `CONNECTION`,
+  `CONNECTION complete`, `PREINITIALIZATION` внутренней, жалоба о `gameinfo.txt`
+  (`Setup file 'gameinfo.txt' doesn't exist in subdirectory '`), один `SHUTDOWN`.
+- lifecycle (17): семь и семь стадий обеих групп, `filesystem BaseDir:` между
+  `PREINITIALIZATION` и `PREINITIALIZATION complete`, `DIAG:
+  CSDLMgr::CreateGameWindow(` и `Can't find background image '` за
+  `INITIALIZATION complete`; `SHUTDOWN` нет. Дополнительно требуется наличие
+  `IDirect3DDevice9::Create:` (строка `printf()` в stdout, позицию gate не
+  судит).
+
+Ожидания привязаны к исходникам pin'а тестами
+`test_ios_unattended.py::GateMarkerSourceTest`: `apply_phase3_patches.py`
+применяется к копии `appframework/AppSystemGroup.cpp`, и по коду проверено, что
+обе группы проходят один и тот же невиртуальный `OnStartup()`; что `Run()`
+возвращается без `OnShutdown()` при отказе `PreInit()`; что жалоба о
+`gameinfo.txt` печатается `Warning()` в `PreInit()` внутренней группы; что
+`filesystem BaseDir:` печатает `FileSystem_LoadSearchPaths()` из
+`CEngineAPI::SetStartupInfo()` в конце того же `PreInit()`; что игровое окно
+создаётся цепочкой `Main()` → `CEngineAPI::Run()` → `RunListenServer()` →
+`ModInit()` → `CVideoMode_Common::CreateGameWindow()` → `CGame::CreateGameWindow()`
+→ `CSDLMgr::CreateGameWindow()`; что `Error()` о фоновой картинке стоит в
+`SetupStartupGraphic()` за созданием окна. `test_check_simulator_runtime.py`
+(56 тестов) проверяет оценку стадии на fixture по консолям run `50409997806`:
+перестановки, лишний `SHUTDOWN`, другой fatal-текст, `\r\n`, обрезанная консоль.
+
+Полное подтверждение порядка --- следующим dispatch'ем с `simulator=true` на
+commit'е с этой стадией.
 
 ## 8. Разрывы CI
 
-1. Phase 3 Simulator gate (`.github/workflows/ios-phase3-bootstrap.yml:232–262`)
-   проверяет только наличие каждого из девяти маркеров в объединённом логе двух
-   запусков. Порядок маркеров и то, что полная цепочка встречается дважды, gate не
-   проверяет; вторая сессия может не состояться, а шаг останется зелёным.
-2. Unit-тесты `ci/phase3-ios` (207) в CI не запускаются --- только локально.
-3. Единственный старт run `50378640944` (content-free, без `gameinfo.txt`)
-   завершает процесс скрипт, поэтому код завершения движка нигде не
-   фиксируется. Закрыто в коде, не проверено прогоном:
-   exit-патч (`launchermain() returned <код> -- ending the process`), `run.txt`
-   фиксирует `the process had ended before simctl terminate` либо
-   `the process was still running: terminating it`, этап `exit` обоих профилей
-   не принимает завершение скриптом.
+1. Phase 3 Simulator gate (`ios-phase3-bootstrap.yml`) искал девять маркеров в
+   объединении снимков unified log двух запусков: наличие, без порядка, и
+   маркеров одного старта было достаточно. Закрыто в коде
+   (`ci/phase3-ios/check_phase3_sessions.py`, 31 тест, fixture --- строки двух
+   стартов run `50407562004`): две сессии, в каждой 11 маркеров по порядку за
+   одним процессом; exit 0/1/2. В GitHub Actions NOT TESTED до push.
+2. Unit-тесты `ci/phase3-ios` в CI не запускались. Закрыто в коде
+   (`.github/workflows/ios-phase3-unit-tests.yml`, `run_unit_tests.py`): Linux-job
+   без concurrency-группы, 282 теста через runner (skip, ошибка или пустой
+   discovery --- провал). В GitHub Actions NOT TESTED до push.
+3. Код завершения движка нигде не фиксировался: единственный старт run
+   `50378640944` завершал процесс скрипт. Закрыто и проверено прогоном
+   `50409997806`: этап `exit` обоих профилей судит по маркерам `boot_diag.log`
+   (`LauncherMain() returned 0 after steamApplication.Run() returned -1`;
+   `Error() ends the process: …`), оба процесса завершились сами
+   (`the process had ended before simctl terminate`). Остаток: код завершения
+   самого процесса не известен (`console_exit_status=0` --- статус `simctl`).
 4. Двухпрогонная схема gate M2-G1/G2 и патчи exit, fatal-маркеров и пропуска
-   message box проверены только wiring- и поведенческими тестами
-   (`test_simulator_runtime_workflow.py`; `test_simulator_runtime_script.py`
-   прогоняет `simulator_runtime.sh` целиком с подменой `xcrun`); в Simulator они
-   не запускались.
+   message box проверены прогоном `50409997806` (раздел 7.2). Новый остаток:
+   gate commit'а `b502f752…` перечислял стадии `AppSystem` в отчёте, но не
+   требовал их порядка и не связывал с ними события между ними; закрыто в коде
+   стадией `order` (раздел 7.3) --- в CI NOT TESTED до следующего dispatch.
+5. Артефакт run `50409997806` (≈30 МБ) не скачан (`gh run download` --- сетевой
+   таймаут `dial tcp …:443`): полные `console.txt` недоступны, известны хвосты
+   по 60 строк и `engine.log`. Порядок первых 11 стадий выведен из кода и
+   подтверждён метками `engine.log`; реальную консоль судит стадия `order`.
 
 ## 9. План M2
 
 1. Выполнено: Simulator-прогон на `93891c6b…` (run `50378640944`) --- M2-G0
-   VERIFIED; зафиксирован следующий дефект: после отказа `PreInit()` процесс
-   остаётся живым, а код завершения 0 маскирует неудачный старт.
-2. Выполнено в коде (в Simulator NOT TESTED): stub на iOS завершает процесс
-   после `launchermain()` (`patch_ios_exit_after_launcher.py`); текст
-   fatal-путей попадает в `boot_diag.log`
-   (`patch_ios_fatal_error_markers.py`); message box не держит unattended-старт
-   (`patch_ios_unattended.py`); lifecycle-скрипт сохраняет код завершения и
-   ставит fixture; gate получил профили `content-free` и `lifecycle`.
-3. Опубликовать одним overlay, дождаться push-run'ов (renderer, Phase 3, Audit)
-   и при пустой группе `ios-macos-build` сделать dispatch с `simulator=true`.
-4. По фактам двух стартов: content-free должен пройти с завершением процесса
-   сам (`steamApplication.Run() returned -1`, затем `launchermain() returned 0
-   -- ending the process`); lifecycle --- цикл «первопричина → фикс → тест» по
-   первому дефекту; зафиксировать ожидаемую цепочку стадий освобождения и
-   требовать её в gate.
-5. Phase 3 gate: упорядоченная цепочка маркеров на каждую из двух сессий.
-6. M2-G3/G4 --- после того, как появится способ запустить движок с игровыми
+   VERIFIED; зафиксирован дефект: после отказа `PreInit()` процесс остаётся
+   живым, а код завершения 0 маскирует неудачный старт.
+2. Выполнено и проверено прогоном `50409997806` на `b502f752…` (оба gate
+   PASSED, 13/13 шагов job'а `simulator-runtime`): stub завершает процесс после
+   `launchermain()`; текст fatal-пути launcher'а попадает в `boot_diag.log`;
+   message box не держит unattended-старт; lifecycle-старт с собственным
+   `gameinfo.txt` проходит `InitSystems()` и создаёт игровое окно и устройство
+   ToGLES; процесс завершает сам движок через `Error()` на отсутствии
+   Valve-контента. M2-G1 --- VERIFIED в Simulator, M2-G2 --- PARTIAL.
+3. Выполнено в коде (282 теста локально, Windows и Linux; в CI NOT TESTED до
+   push): стадия `order` Simulator gate с привязкой к исходникам pin'а; gate
+   двух сессий Phase 3; unit-тесты в CI.
+4. Опубликовать overlay одним обновлением `refs/heads/main`, дождаться push-run'ов
+   (Audit, Phase 3, renderer, unit-tests) и при пустой группе `ios-macos-build`
+   сделать dispatch с `simulator=true`: подтвердить стадию `order` на реальных
+   консолях обоих стартов. По этим run'ам --- M2-кандидат и фиксация commit'а M2.
+5. M2-G3/G4 --- после того, как появится способ запустить движок с игровыми
    библиотеками (данные пользователя). До этого пункт фиксируется как BLOCKED, а
    M2 --- как не завершённый; работы, не зависящие от него, продолжаются в M2.5
-   и в части M3, доступной без игрового контента.
+   и в части M3, доступной без игрового контента (инициализация Source Renderer
+   до первого требования контента уже выполняется в Simulator).
 
 ## 10. Источники
 
@@ -459,8 +645,11 @@ M2-G1 и M2-G2 --- это же вход M3 («Source Renderer init»): `ModInit(
   `appframework/sdlmgr.cpp`, `public/appframework/IAppSystemGroup.h`;
 - `public/filesystem_init.cpp`, `public/filesystem_init.h`;
 - `engine/sys_dll2.cpp`, `engine/sys_dll.cpp`, `engine/sys_engine.cpp`,
-  `engine/sys_mainwind.cpp`, `engine/host_state.cpp`, `engine/host_cmd.cpp`,
+  `engine/sys_mainwind.cpp`, `engine/sys_getmodes.cpp`, `engine/igame.h`,
+  `engine/host_state.cpp`, `engine/host_cmd.cpp`,
   `engine/cl_main.cpp`, `engine/common.cpp`, `engine/iengine.h`;
+- `public/appframework/ilaunchermgr.h`;
+- `togles/linuxwin/dxabstract.cpp`, `togles/linuxwin/glmgr.cpp`, `togles/wscript`;
 - `tier0/dbg.cpp`;
 - `inputsystem/inputsystem.cpp`;
 - `thirdparty/SDL-src/src/video/uikit/SDL_uikitappdelegate.m`,
@@ -476,6 +665,8 @@ M2-G1 и M2-G2 --- это же вход M3 («Source Renderer init»): `ModInit(
 `ci/phase3-ios/patch_ios_unattended.py`,
 `ci/phase3-ios/check_simulator_runtime.py`,
 `ci/phase3-ios/simulator_runtime.sh`,
+`ci/phase3-ios/check_phase3_sessions.py`, `ci/phase3-ios/run_unit_tests.py`,
 `ci/phase3-ios/fixtures/hl2/gameinfo.txt`, `ios/CSSourceIOS/AppDelegate.mm`,
 `.github/workflows/ios-phase3-bootstrap.yml`,
+`.github/workflows/ios-phase3-unit-tests.yml`,
 `.github/workflows/ios-milestone1b-renderer.yml`, `docs/PHASE_3_RESULTS.md`.

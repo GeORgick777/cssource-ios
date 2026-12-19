@@ -5,12 +5,18 @@
 Принято 2026-12-19. Реализовано (`ci/phase3-ios/patch_ios_exit_after_launcher.py`,
 `ci/phase3-ios/patch_ios_fatal_error_markers.py`, `ci/phase3-ios/patch_ios_unattended.py`)
 и покрыто regression-тестами локально: `test_ios_exit_after_launcher.py` — 19 тестов,
-`test_ios_fatal_error_markers.py` — 20, пропуск message box входит в 33 теста
-`test_ios_unattended.py`; wiring и поведение проверяют
-`test_simulator_runtime_workflow.py` (17) и `test_simulator_runtime_script.py` (9).
-В Simulator --- **NOT TESTED**: проверяется этапом `exit` gate M2-G1/G2
-(`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`). На физическом устройстве --- BLOCKED
-(signing/provisioning недоступны).
+`test_ios_fatal_error_markers.py` — 20, `test_ios_unattended.py` — 38 (пропуск
+message box и привязка маркеров gate к pinned-исходникам); wiring и поведение
+проверяют `test_simulator_runtime_workflow.py` (17) и
+`test_simulator_runtime_script.py` (13).
+В Simulator --- **VERIFIED** run `50409997806` (dispatch на `b502f752…`, этап
+`exit` gate M2-G1/G2, `docs/MILESTONE_2_ENGINE_LIFECYCLE.md`): content-free-старт
+завершился через `exit()` кода `launchermain()` (`0` после `steamApplication.Run()
+returned -1`); lifecycle-старт --- `Error()` обработчика launcher'а с маркером
+`Error() ends the process: Can't find background image …`, message box старт не
+держит. NOT TESTED: маркеры `Sys_Error: ` и `Sys_Exit: ` (обработчик движка в
+этих стартах не достигнут), код завершения самого процесса. На физическом
+устройстве --- BLOCKED (signing/provisioning недоступны).
 
 ## Контекст и доказательства
 
@@ -88,7 +94,9 @@ Run `50378640944` (dispatch на `93891c6b…`, iOS Simulator, без `gameinfo.
   уже сделано `LauncherMain()`, либо не начиналось; `exit()` --- путь, которым
   процесс завершает кнопка «Exit». Не зависнет ли `exit()` в деструкторах
   загруженных dylib --- UNKNOWN до первого lifecycle-прогона; gate ловит это как
-  «процесс не завершился сам».
+  «процесс не завершился сам». По факту run `50409997806`: в content-free-старте
+  `exit()` выполнен без зависания (процесс завершился сам); в lifecycle-старте
+  `exit()` не вызывался --- процесс завершает `_exit(1)` обработчика launcher'а.
 - Держать процесс живым как «остановленный движок» и перезапускать движок в том же
   процессе. В upstream нет пути повторного входа в `LauncherMain()` после его
   возврата: повторный старт внутри процесса существует только как `State_Restart()`
@@ -102,15 +110,21 @@ Run `50378640944` (dispatch на `93891c6b…`, iOS Simulator, без `gameinfo.
   terminate`; crash report отсутствует.
 - Код 0 после неудачного `ModInit()` --- дефект upstream; gate не принимает его без
   fatal-маркера. Исправление возврата `RunListenServer()` вносится только по факту
-  первого lifecycle-прогона, а не заранее.
+  первого lifecycle-прогона, а не заранее. Первый lifecycle-прогон (`50409997806`)
+  не дошёл до возврата `ModInit()`: старт завершил `Error()` внутри него, так что
+  код этого возврата по-прежнему не наблюдён.
 - Повторный запуск на уровне процесса становится честным: вторая сессия начинается
   новым `simctl launch`, а не живым процессом после возврата launcher'а.
 - Внутренняя группа после отказа `PreInit()` освобождается без `OnShutdown()`;
-  маркер `SHUTDOWN` печатает внешняя группа. Ожидаемая цепочка стадий освобождения
-  фиксируется и требуется в gate после первого lifecycle-прогона.
+  маркер `SHUTDOWN` печатает внешняя группа (VERIFIED run `50409997806`: в
+  `engine.log` content-free-старта один `SHUTDOWN`, в lifecycle-старте ни одного).
+  Ожидаемая цепочка стадий освобождения после `Main()` фиксируется и требуется в
+  gate, когда появится прогон с игровыми библиотеками.
 - Возврат из `exit()` не происходит, поэтому код `simctl launch --console` при
-  самостоятельном `exit()` и задержка перед ним фиксируются по факту прогона
-  (UNKNOWN).
+  самостоятельном `exit()` и задержка перед ним фиксируются по факту прогона.
+  По факту run `50409997806`: `console_exit_status=0` в обоих стартах --- статус
+  `simctl`, а не код процесса (в lifecycle-старте обработчик launcher'а делает
+  `_exit(1)`); код завершения процесса --- UNKNOWN.
 
 ## Источники
 

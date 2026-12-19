@@ -154,12 +154,15 @@ runtime gates M1B-C/D/E. Link gate и упаковка engine-only IPA — эт�
 artifact; runtime-доказательством считается только прогон в Simulator с логами,
 screenshot и вердиктом `check_simulator_runtime.py`. Game-контент в CI не
 используется, поэтому в gate достижимы загрузка dylib/AppSystem graph,
-`SetShaderAPI`, SDL window и EGL context; `present` в Material System и игра без
-контента недостижимы. Runtime gate M1B-C запускался в Simulator трижды: runs
+`SetShaderAPI`, SDL window и EGL context, а с fixture `gameinfo.txt` — `Init()`
+систем, игровое окно и shader device; `present` в Material System и игра без
+контента недостижимы. Runtime gate M1B-C запускался в Simulator четырежды: runs
 `50319061312` и `50354278638` — не пройден (kill при exec, re-exec `main()`);
 run `50378640944` — пройден для launcher-этапа (загрузка dylib и AppSystem graph,
-`SetShaderAPI`, скрытое SDL window, EGL context, ANGLE из bundle), Material
-System `SetMode` и shader device не создавались. Результаты прогонов и текущий
+`SetShaderAPI`, скрытое SDL window, EGL context, ANGLE из bundle); run
+`50409997806` — пройден в обоих стартах job'а: в lifecycle-старте созданы игровое
+окно и устройство ToGLES за `materials->SetMode()`, вернувшим `true`, старт
+остановлен `Error()` на отсутствии материалов заставки. Результаты прогонов и текущий
 статус каждого gate — в `docs/MILESTONE_1B_RENDERER_BRINGUP.md` (раздел «Статусы
 gates»). Завершение процесса после `LauncherMain()`, маркеры fatal-путей и
 unattended message box — ADR 0007 (`docs/ADR/0007-ios-process-ends-with-the-launcher.md`).
