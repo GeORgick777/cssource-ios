@@ -8,14 +8,16 @@ files and decides whether the run passed; it never runs the engine itself. No ru
 content, so the gates check what the engine must do *before* it needs any. Every marker comes
 from the pinned sources, from the project transformations (``patch_ios_angle_bundle_load.py``,
 ``patch_ios_skip_reexec.py``, ``patch_ios_exit_after_launcher.py``,
-``patch_ios_fatal_error_markers.py``, ``patch_ios_unattended.py``) or from the run record of
-the lifecycle script.
+``patch_ios_fatal_error_markers.py``, ``patch_ios_unattended.py``, ``apply_phase3_patches.py``)
+or from the run record of the lifecycle script.
 
-Two profiles, one per start of the job (``--profile``):
+Two profiles, one per start of the job (``--profile``). Both starts were recorded in run
+50409997806: its consoles show how each start ended, and the order the ``order`` stage
+requires is the one the pinned sources prescribe (``test_ios_unattended.py`` ties it to them).
 
-``content-free``  the start of run 50378640944: the engine gets no gameinfo.txt, so the
-                  start ends at its first game content requirement and returns through
-                  LauncherMain().
+``content-free``  the start of runs 50378640944 and 50409997806: the engine gets no
+                  gameinfo.txt, so the start ends at its first game content requirement and
+                  returns through LauncherMain().
     bundle        hl2_launcher was built for the iOS Simulator platform.
     boot          launcher_main/main.cpp and launcher/launcher.cpp wrote the
                   Documents/boot_diag.log markers of the last start up to ``DebugLogger
@@ -26,6 +28,12 @@ Two profiles, one per start of the job (``--profile``):
                   1280x720 window, the EGL display, context and window surface on the Metal
                   layer, resolved the GL entry points and returned from its three
                   eglSwapBuffers calls (SDL_GL_SwapWindow is a macro there).
+    order        the console holds the AppSystem stages in this order: the outer group
+                 (CSteamApplication) through all seven, CSourceAppSystemGroup through
+                 CREATION, CONNECTION and PREINITIALIZATION, the missing gameinfo.txt that
+                 PreInit() reports there, and one SHUTDOWN behind it. It is the outer
+                 group's: CAppSystemGroup::Run() returns without OnShutdown() when the
+                 startup of a group fails.
     terminal      PreInit() reached its first game content requirement (gameinfo.txt).
     exit          the process ended by itself, and boot_diag.log names the end: the run
                   returned -1 and the stub ended the process with the return value of
@@ -34,17 +42,25 @@ Two profiles, one per start of the job (``--profile``):
 
 ``lifecycle``    the start with a gameinfo.txt of this project (``GAMEINFO_FILE`` of the
                   lifecycle script, no game data), so PreInit() gets past that requirement
-                  and the start goes on until the engine itself ends the process.
+                  and the start goes on until the engine itself ends the process. As of run
+                  50409997806 that end is behind the game window.
     bundle, boot, angle, stability   as above.
+    order        both groups through all seven stages, with ``filesystem BaseDir:`` between
+                 PREINITIALIZATION and PREINITIALIZATION complete (CEngineAPI::
+                 SetStartupInfo() loads the search paths at the end of PreInit()); behind
+                 INITIALIZATION complete Main() took the engine to ``DIAG:
+                 CSDLMgr::CreateGameWindow(`` and to the fatal ``Can't find background
+                 image``, the first Valve content requirement behind the device. No
+                 SHUTDOWN: Error() ends the process inside Main(). ``IDirect3DDevice9::
+                 Create:`` must be in the console as well; it is a printf() line, so its
+                 place is not judged.
     gameinfo      the engine accepted the fixture: it reported its base directory
                   (``filesystem BaseDir:``) and did not report a missing gameinfo.txt.
-    exit          the process ended by itself, and boot_diag.log names the end: a fatal
-                  ``Sys_Error``/``Sys_Exit``/``Error()`` wrote its text, or launchermain()
-                  returned a value other than 0. LauncherMain() returning 0 is a failure
-                  here: without game content the engine cannot have run and quit, so 0 is a
-                  start that gave up without a fatal error (a failed ModInit() returns
-                  RUN_OK). Where the start stopped is reported, not required: the
-                  ``AppSystem stage=`` lines, the fatal text and timestamped.log.
+    exit          the process ended by itself, and boot_diag.log names that end:
+                  ``Error() ends the process: Can't find background image ...``. Any other
+                  end fails the stage: another fatal error, or a return of launchermain()
+                  (LauncherMain() returning 0 is a start that gave up without a fatal
+                  error: a failed ModInit() returns RUN_OK).
 
 A process the host kernel kills at exec (run 50319061312: ``SIGKILL (Code Signature
 Invalid)`` before dyld ran) writes no boot_diag.log and nothing to the log of the device.
@@ -54,11 +70,13 @@ report, and the report repeats what the host kernel and amfid printed around it
 (``host-system-log.txt``) and which ad-hoc signature forms the probe of the lifecycle script
 started in.
 
-Only stderr markers are checked in order. After LauncherMain() installs its spew hook, Msg()
-is written to stderr; stdout carries printf() and everything the default spew function
-printed before the hook, and when both streams share one redirected file stdout may arrive
-late. Lines such as ``SDL version:`` and the ``GL_*`` strings of ``-gl_dump_strings`` are
-therefore kept as information only.
+Only lines written to stderr are checked in order. After LauncherMain() installs its spew
+hook (``LauncherDefaultSpewFunc()``), every Msg(), Warning() and Error() is written to stderr
+unbuffered, so the console keeps their order. stdout carries printf() and everything the
+default spew function printed before the hook, and when both streams share one redirected
+file stdout may arrive late. Lines such as ``SDL version:`` and the ``GL_*`` strings of
+``-gl_dump_strings`` are therefore kept as information only, and ``IDirect3DDevice9::Create:``
+is looked for without a place.
 
 The exit status is 0 only when every stage of the profile passed, 1 when a stage failed and
 2 when the lifecycle script left no evidence of a start at all (no run record, no console, no
@@ -123,6 +141,8 @@ RUN_RETURN = "steamApplication.Run() returned "
 LAUNCHER_RETURN = "launchermain() returned "
 LAUNCHER_END = " -- ending the process"
 FATAL_MARKERS = ("Sys_Error: ", "Sys_Exit: ", "Error() ends the process: ")
+# The kind fatal_blocks() gives the third: the spew hook of the launcher behind Error().
+LAUNCHER_FATAL = "Error() ends the process"
 
 # simulator_runtime.sh records how the wait for the process ended; only one of the two can
 # be there.
@@ -194,14 +214,58 @@ LOADER_ERROR_PATTERN = re.compile(
 INFORMATION_PATTERN = re.compile(
     r"GL_RENDERER:|GL_RENDERER=|GL_VENDOR:|GL_VERSION:|SDL version: |DIAG: IOS: dlopen"
 )
-# The startup stages of every AppSystem group the engine runs (apply_phase3_patches.py prints
-# them through Msg()), in the order the engine reached them.
-APP_SYSTEM_STAGE_PATTERN = re.compile(r"\[cssource\] AppSystem stage=")
+# The startup stages of every AppSystem group the engine runs, as apply_phase3_patches.py
+# prints them through Msg() at the transitions of CAppSystemGroup::OnStartup() and
+# OnShutdown() (appframework/AppSystemGroup.cpp); the name of the stage is captured.
+APP_SYSTEM_STAGE_PATTERN = re.compile(r"\[cssource\] AppSystem stage=([A-Z]+(?: complete)?)")
+GROUP_STARTUP = (
+    "CREATION",
+    "CONNECTION",
+    "CONNECTION complete",
+    "PREINITIALIZATION",
+    "PREINITIALIZATION complete",
+    "INITIALIZATION",
+    "INITIALIZATION complete",
+)
+SHUTDOWN = "SHUTDOWN"
+# GLMDebugPrintf() of the shader API (togles/linuxwin/dxabstract.cpp through vprintf() of
+# togles/linuxwin/glmgr.cpp) reports the device: proof that IDirect3DDevice9::Create() ran
+# behind the game window. It goes to stdout, so only its presence is required.
+DEVICE_MARKER = "IDirect3DDevice9::Create: BackBufWidth: "
+# The text of the fatal error that ended the lifecycle start of run 50409997806: the first
+# Valve content requirement behind the device.
+BACKGROUND_IMAGE_TEXT = "Can't find background image '"
 CONTENT_FREE = "content-free"
 LIFECYCLE = "lifecycle"
+# Lines the two starts wrote to stderr between the stages, by the name the report gives them
+# and by what tells them apart. They go through the spew hook as the stage lines do, so the
+# console keeps their place among the stages.
+GAMEINFO_MISSING = "gameinfo.txt missing"  # Warning() of SetupFileSystemError() (public/filesystem_init.cpp)
+BASE_DIR = "filesystem BaseDir:"  # Msg() of FileSystem_LoadSearchPaths() (public/filesystem_init.cpp)
+GAME_WINDOW = "CSDLMgr::CreateGameWindow"  # Msg() of CSDLMgr::CreateGameWindow() (appframework/sdlmgr.cpp)
+BACKGROUND_IMAGE = "Can't find background image"  # Error() of CVideoMode_Common::SetupStartupGraphic() (engine/sys_getmodes.cpp)
+ORDER_EVENTS: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {
+    CONTENT_FREE: ((GAMEINFO_MISSING, TERMINAL_PATTERN),),
+    LIFECYCLE: (
+        (BASE_DIR, re.compile(re.escape(BASE_DIR_MARKER))),
+        (GAME_WINDOW, re.compile(r"DIAG: CSDLMgr::CreateGameWindow\(")),
+        (BACKGROUND_IMAGE, re.compile(re.escape(BACKGROUND_IMAGE_TEXT))),
+    ),
+}
+# What the console must show, in this order. LauncherMain() runs CSteamApplication, whose
+# Main() runs CSourceAppSystemGroup (launcher/launcher.cpp, appframework/posixapp.cpp).
+EXPECTED_EVENTS: dict[str, tuple[str, ...]] = {
+    # PreInit() of the inner group fails at gameinfo.txt: its Run() returns -1 without
+    # OnShutdown(), and the one SHUTDOWN is the outer group's.
+    CONTENT_FREE: GROUP_STARTUP + GROUP_STARTUP[:4] + (GAMEINFO_MISSING, SHUTDOWN),
+    # SetStartupInfo() at the end of the inner PreInit() loads the search paths; behind the
+    # seven stages of both groups Main() runs the engine to the game window, where SetMode()
+    # ends the process in Error(): no SHUTDOWN follows.
+    LIFECYCLE: GROUP_STARTUP + GROUP_STARTUP[:4] + (BASE_DIR,) + GROUP_STARTUP[4:] + (GAME_WINDOW, BACKGROUND_IMAGE),
+}
 PROFILES: dict[str, tuple[str, ...]] = {
-    CONTENT_FREE: ("bundle", "boot", "angle", "terminal", "exit", "stability"),
-    LIFECYCLE: ("bundle", "boot", "angle", "gameinfo", "exit", "stability"),
+    CONTENT_FREE: ("bundle", "boot", "angle", "order", "terminal", "exit", "stability"),
+    LIFECYCLE: ("bundle", "boot", "angle", "order", "gameinfo", "exit", "stability"),
 }
 # Written by simulator_runtime.sh whenever it reached the start of the application.
 REQUIRED_INPUTS = ("build_version", "console", "system_log", "crash_reports", "run_record")
@@ -569,14 +633,20 @@ def evaluate_exit(profile: str, boot_run: str, run_record: str) -> dict:
             passed = True
             stage["reason"] = f"the process ended by itself: LauncherMain() returned {stage['launcher_return']} after steamApplication.Run() returned -1"
     else:
-        # The engine itself ends the process behind a fatal error, or the launcher returns a
-        # value that says the start failed.
-        if fatal:
+        # Run 50409997806: the engine itself ended the process in Error() behind the game
+        # window, at the first Valve content requirement. Any other end is a start that
+        # stopped somewhere else and has to be looked at.
+        kind, text = (fatal[0]["kind"], fatal[0]["lines"][0]) if fatal else (None, None)
+        if kind == LAUNCHER_FATAL and text.startswith(BACKGROUND_IMAGE_TEXT):
             passed = True
-            stage["reason"] = f"the process ended by itself: {fatal[0]['kind']}: {fatal[0]['lines'][0]}"
+            stage["reason"] = f"the process ended by itself: {kind}: {text}"
+        elif fatal:
+            stage["reason"] = f"a fatal error other than the missing background image ended the start: {kind}: {text}"
         elif stage["launcher_return"] not in (None, 0):
-            passed = True
-            stage["reason"] = f"the process ended by itself: LauncherMain() returned {stage['launcher_return']}"
+            stage["reason"] = (
+                f"LauncherMain() returned {stage['launcher_return']} without the fatal error of the missing background "
+                "image: the start ended somewhere else"
+            )
         elif stage["launcher_return"] == 0:
             stage["reason"] = (
                 "LauncherMain() returned 0 without a fatal error: without game content the engine cannot have run and "
@@ -598,6 +668,55 @@ def evaluate_gameinfo(console: str, engine_log: str, run_record: str) -> dict:
         "fixture": run_record_line(run_record, "gameinfo_fixture"),
     }
     stage["passed"] = stage["base_dir"] is not None and terminal is None
+    return stage
+
+
+def order_events(profile: str, console: str) -> list[tuple[str, str]]:
+    """The AppSystem stages and the events of ``profile`` as the console holds them, in order.
+
+    Every console line is searched for every pattern: a stage keeps its place when stdout
+    was written in front of it on the same line, and a line the engine printed twice is
+    listed twice.
+    """
+    events: list[tuple[str, str]] = []
+    for line in console.splitlines():
+        found = [(match.start(), 0, match.group(1)) for match in APP_SYSTEM_STAGE_PATTERN.finditer(line)]
+        for index, (name, pattern) in enumerate(ORDER_EVENTS[profile], 1):
+            match = pattern.search(line)
+            if match:
+                found.append((match.start(), index, name))
+        events.extend((name, line.strip()[:TEXT_LIMIT]) for _, _, name in sorted(found))
+    return events
+
+
+def first_difference(expected: tuple[str, ...], found: list[str]) -> dict | None:
+    """Where two sequences part: the position, what was expected there and what is there.
+
+    ``expected`` or ``found`` is None at a position only one of the two sequences reaches.
+    The result is None when the sequences are the same.
+    """
+    for index in range(max(len(expected), len(found))):
+        want = expected[index] if index < len(expected) else None
+        have = found[index] if index < len(found) else None
+        if want != have:
+            return {"position": index + 1, "expected": want, "found": have}
+    return None
+
+
+def evaluate_order(profile: str, console: str) -> dict:
+    """Whether the console holds the start of ``profile`` in the order the pinned sources prescribe."""
+    events = order_events(profile, console)
+    difference = first_difference(EXPECTED_EVENTS[profile], [name for name, _ in events])
+    stage: dict = {
+        "expected": list(EXPECTED_EVENTS[profile]),
+        "events": [{"event": name, "line": line} for name, line in events],
+        "first_difference": difference,
+    }
+    stage["passed"] = difference is None
+    if profile == LIFECYCLE:
+        # A printf() line: whether it arrived between the stderr lines is not the engine's doing.
+        stage["device"] = next((line.strip()[:TEXT_LIMIT] for line in console.splitlines() if DEVICE_MARKER in line), None)
+        stage["passed"] = stage["passed"] and stage["device"] is not None
     return stage
 
 
@@ -646,6 +765,7 @@ def evaluate(
 
     combined = console + "\n" + engine_log
     report: dict = {"profile": profile, "stages": list(PROFILES[profile]), "bundle": bundle, "boot": boot, "angle": angle}
+    report["order"] = evaluate_order(profile, console)
     if profile == CONTENT_FREE:
         terminal = TERMINAL_PATTERN.search(combined)
         terminal_stage = {"message": terminal.group(0) if terminal else None}
@@ -724,6 +844,21 @@ def format_report(report: dict) -> str:
                 lines.append(f"      MISSING/BAD {entry['marker']} -> {problem}")
         elif stage == "terminal":
             lines.append(f"  {stage:<11} {status}  {detail['message'] or 'gameinfo.txt requirement NOT reached'}")
+        elif stage == "order":
+            difference = detail["first_difference"]
+            if difference is None:
+                header = f"{len(detail['events'])} events in order: " + ", ".join(event["event"] for event in detail["events"])
+            else:
+                header = f"event {difference['position']}: expected {difference['expected'] or 'nothing more'}, found {difference['found'] or 'nothing more'}"
+            lines.append(f"  {stage:<11} {status}  {header}")
+            if difference is not None:
+                lines.append("      console:")
+                if detail["events"]:
+                    lines.extend(f"      {event['line']}" for event in detail["events"])
+                else:
+                    lines.append("      (no AppSystem stage and no event of this start)")
+            if "device" in detail:
+                lines.append(f"      device: {detail['device'] or 'IDirect3DDevice9::Create: BackBufWidth: NOT FOUND in the console'}")
         elif stage == "gameinfo":
             base = f"filesystem BaseDir: {detail['base_dir']}" if detail["base_dir"] is not None else "the engine did not report its base directory: filesystem BaseDir: NOT FOUND"
             message = f"; {detail['message']}" if detail["message"] else ""

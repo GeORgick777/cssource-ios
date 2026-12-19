@@ -227,16 +227,23 @@ jobs:
   #                  that: the bundle is a Simulator build, the launcher stub starts
   #                  unattended, every AppSystem library loads, the ANGLE frameworks load
   #                  from the bundle, the hidden window, the EGL context and the first
-  #                  three swaps work, and the process ends by itself with the return
+  #                  three swaps work, the console holds the AppSystem stages in the order
+  #                  the pinned sources print them (both groups up to the PREINITIALIZATION
+  #                  of the inner one, the complaint about gameinfo.txt, one SHUTDOWN of
+  #                  the outer group), and the process ends by itself with the return
   #                  values boot_diag.log names.
   #   lifecycle      the same start with a minimal, original gameinfo.txt
   #                  (ci/phase3-ios/fixtures/hl2/gameinfo.txt) in Documents/hl2 and
   #                  -nomessagebox -nominidumps -profile on the command line, so that it
   #                  goes past that requirement. The gate checks that the engine accepted
   #                  the file (its "filesystem BaseDir:" line), that no gameinfo.txt
-  #                  message ended the start, and how the process ended: by itself behind
-  #                  a fatal error whose text stays in boot_diag.log, or behind a return
-  #                  of launchermain() that says the start failed.
+  #                  message ended the start, the order of the stages and events up to the
+  #                  game window (both groups through all seven stages, "filesystem
+  #                  BaseDir:" between PREINITIALIZATION and its completion, DIAG:
+  #                  CSDLMgr::CreateGameWindow and the fatal error behind it, no
+  #                  SHUTDOWN), and how the process ended: by itself behind a fatal error
+  #                  whose text stays in boot_diag.log, or behind a return of
+  #                  launchermain() that says the start failed.
   #
   # The lifecycle start runs whatever the content-free gate said; its evidence is kept
   # apart in build/phase3/sim/runtime-lifecycle.
@@ -414,6 +421,8 @@ jobs:
           # boot_diag.log is absent when the process never reached main() (the host
           # kernel ended run 50319061312 at exec); that is a failed boot (exit 1). The
           # host log and the signature probe are evidence of such a kill and never gate.
+          # console.txt also carries the order stage: the AppSystem stages as the
+          # process printed them to stderr, compared with the order of the sources.
           python3 ci/phase3-ios/check_simulator_runtime.py \
             --profile content-free \
             --build-version "$runtime/build-version.txt" \
@@ -455,8 +464,9 @@ jobs:
           sim=build/phase3/sim
           runtime="$sim/runtime-lifecycle"
           # The same evidence as the content-free gate, read with the lifecycle profile:
-          # whether the engine accepted the gameinfo.txt it was given and how the process
-          # ended. Exit 2 and a missing boot_diag.log mean what they mean above.
+          # whether the engine accepted the gameinfo.txt it was given, in which order the
+          # stages and events led to the game window, and how the process ended. Exit 2
+          # and a missing boot_diag.log mean what they mean above.
           python3 ci/phase3-ios/check_simulator_runtime.py \
             --profile lifecycle \
             --build-version "$runtime/build-version.txt" \
