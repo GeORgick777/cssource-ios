@@ -3,6 +3,8 @@ name: iOS Phase 2 Tier0 Engine Core link gate
 on:
   workflow_dispatch:
   push:
+    branches-ignore:
+      - 'ci/cstrike-encrypted-20261219-164835'
     paths:
       - ".github/workflows/ios-phase2-link.yml"
       - "ci/tier1-ios/**"
