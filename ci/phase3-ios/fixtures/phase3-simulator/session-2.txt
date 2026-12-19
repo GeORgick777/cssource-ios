@@ -1,0 +1,26 @@
+2026-12-18 23:12:03.560 Df CSSourceIOS[6114:58b1] [com.apple.UIKit:EventDeferring] [0x600002918690] Begin local event deferring requested for token: 0x600002601c20; environments: 1; reason: UIWindowScene: 0x101509680: Begin event deferring in keyboardFocus for window: 0x10200ad90
+2026-12-18 23:12:03.561 Df CSSourceIOS[6114:58c2] [com.apple.BackBoard:EventDelivery] BKSHIDEventDeliveryManager - connection activation
+2026-12-18 23:12:03.562 Df CSSourceIOS[6114:58b1] IOS_HOST_STARTED
+2026-12-18 23:12:03.562 Df CSSourceIOS[6114:58b1] [com.apple.UIKit:Application] Deactivation reason removed: 10; deactivation reasons: 3104 -> 2080; animating application lifecycle event: 1
+2026-12-18 23:12:03.612 Df CSSourceIOS[6114:58b1] [com.apple.KeyboardArbiter:Client] Send setDeactivating: N (-DeactivationReason:SuspendedEventsOnly)
+2026-12-18 23:12:03.613 Df CSSourceIOS[6114:58b1] [com.apple.UIKit:Application] Deactivation reason removed: 5; deactivation reasons: 32 -> 0; animating application lifecycle event: 0
+2026-12-18 23:12:03.613 Df CSSourceIOS[6114:58b1] ENGINE_HOST_CREATED
+2026-12-18 23:12:03.614 Df CSSourceIOS[6114:58b1] SOURCE_BOOTSTRAP_BEGIN
+2026-12-18 23:12:03.614 Df CSSourceIOS[6114:58b1] SOURCE_APPSYSTEM_CREATE_OK
+2026-12-18 23:12:03.614 Df CSSourceIOS[6114:58b1] SOURCE_SYSTEMS_CONNECTED
+2026-12-18 23:12:03.614 Df CSSourceIOS[6114:58b1] SOURCE_PREINIT_OK
+2026-12-18 23:12:03.615 Df CSSourceIOS[6114:58b1] SOURCE_INITSYSTEMS_OK
+2026-12-18 23:12:03.615 Df CSSourceIOS[6114:58b1] SOURCE_BOOTSTRAP_COMPLETE
+2026-12-18 23:12:03.615 Df CSSourceIOS[6114:58b1] SOURCE_BOOTSTRAP_HOST_RETURNED_OK
+2026-12-18 23:12:03.617 Df CSSourceIOS[6114:58b1] [com.apple.KeyboardArbiter:Client] startConnection
+2026-12-18 23:12:03.617 Df CSSourceIOS[6114:58b1] [com.apple.KeyboardArbiter:Client] handleKeyboardChange: set currentKeyboard:N (wasKeyboard:N)
+2026-12-18 23:12:03.621 Df CSSourceIOS[6114:58b1] [com.apple.UIKit:KeyboardArbiterClientLog] isWritingToolsHandlingKeyboardTracking:Y (WT ready:Y, Arbiter ready:Y)
+2026-12-18 23:12:03.664 Df CSSourceIOS[6114:58b1] [com.apple.network:activity] <nw_activity 50:1 [7381AC5B-BBDE-4E86-8D1E-81D7981B5411] (global parent) (reporting strategy default) complete (reason success)> complete with reason 2 (success), duration 647ms
+2026-12-18 23:12:03.664 Df CSSourceIOS[6114:58b1] [com.apple.network:activity] <nw_activity 50:2 [1BCB1176-BF49-438F-869A-54FA4BDC1188] (reporting strategy default) complete (reason success)> complete with reason 2 (success), duration 647ms
+2026-12-18 23:12:03.664 Df CSSourceIOS[6114:58b1] [com.apple.network:activity] Unsetting the global parent activity <nw_activity 50:1 [7381AC5B-BBDE-4E86-8D1E-81D7981B5411] (global parent) (reporting strategy default) complete (reason success)>
+2026-12-18 23:12:03.664 Df CSSourceIOS[6114:58b1] [com.apple.network:activity] Unset the global parent activity
+2026-12-18 23:12:03.664 E  CSSourceIOS[6114:58c9] [com.apple.app_launch_measurement:General] Failed to send CA Event for app launch measurements for ca_event_type: 1 event_name: com.apple.app_launch_measurement.ExtendedLaunchMetrics
+2026-12-18 23:12:03.954 Df CSSourceIOS[6114:58b1] [com.apple.Accessibility:AXCommon] Read Per-App on Init: Smart invert = (null)
+2026-12-18 23:12:04.558 A  CSSourceIOS[6114:58bf] (RunningBoardServices) didChangeInheritances
+2026-12-18 23:12:05.859 Df CSSourceIOS[6114:58b1] SOURCE_SHUTDOWN_COMPLETE
+2026-12-18 23:12:05.859 Df CSSourceIOS[6114:58b1] SOURCE_SHUTDOWN_HOST_RETURNED
