@@ -3,6 +3,8 @@ name: iOS Phase 3 Engine Core bootstrap
 on:
   workflow_dispatch:
   push:
+    branches-ignore:
+      - 'ci/cstrike-encrypted-20261219-170838'
     paths:
       - ".github/workflows/ios-phase3-bootstrap.yml"
       - "ci/phase3-ios/**"
