@@ -32,7 +32,7 @@ A local match is confirmed. Matches with bots, online play, positive and negativ
 
 | Path | Purpose |
 |---|---|
-| `ci/phase3-ios/` | 404 regression tests; patches, build scripts and checks |
+| `ci/phase3-ios/` | 405 regression tests; patches, build scripts and checks |
 | `.github/workflows/` | Device CI, earlier Simulator build gates and tests |
 | `ios/CSSourceIOS/` | Research UIKit host from earlier stages |
 | `docs/` | Device evidence, history and architectural decisions |

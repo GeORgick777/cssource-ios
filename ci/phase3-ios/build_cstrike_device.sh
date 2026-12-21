@@ -190,6 +190,8 @@ snapshot "$mtld3d_input" "$mtld3d" "$mtld3d_sha"
   python3 "$here/patch_ios_fatal_error_markers.py" "$upstream"
   python3 "$here/patch_d3d9metal_profile.py" "$upstream"
   python3 "$here/patch_ios_default_game.py" "$upstream"
+  python3 "$here/patch_ios_mobile_input.py" "$upstream"
+  python3 "$here/patch_ios_performance.py" "$upstream"
 } 2>&1 | tee "$out/logs/patches.txt"
 
 bash "$upstream/scripts/ios/build-deps.sh" 2>&1 | tee "$out/logs/dependencies.txt"
