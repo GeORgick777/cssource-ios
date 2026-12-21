@@ -462,9 +462,16 @@ class SimulatorRuntimeWorkflowTest(unittest.TestCase):
         self.assertNotIn("--timestamped-log", step(self.simulator, CONTENT_FREE_GATE_STEP))
         self.assertNotIn("--profile content-free", step(self.simulator, LIFECYCLE_GATE_STEP))
         upload = step(self.simulator, UPLOAD_STEP)
-        self.assertRegex(upload, r"(?m)^        if: \$\{\{ always\(\) \}\}$")
+        self.assertIn("        if: ${{ always() && github.event.repository.private }}\n", upload)
         self.assertIn("          name: ios-milestone1b-simulator-${{ github.sha }}\n", upload)
         self.assertIn("          path: build/phase3/sim\n", upload)
+        public = step(self.simulator, "Upload public Simulator diagnostics")
+        self.assertIn("        if: ${{ always() && !github.event.repository.private }}\n", public)
+        paths = public.split("          path: |\n", 1)[1].split("          if-no-files-found:", 1)[0]
+        self.assertEqual([line.strip() for line in paths.splitlines()], [
+            "build/phase3/sim/**/*.log", "build/phase3/sim/**/*.txt", "build/phase3/sim/**/*.json",
+            "!build/phase3/sim/**/*.app/**", "!build/phase3/sim/**/source/**",
+        ])
 
     def test_device_build_reports_the_game_it_built(self) -> None:
         inspect = step(self.device, "Inspect built engine and dependency artifacts")
@@ -602,7 +609,7 @@ class SimulatorRuntimeWorkflowTest(unittest.TestCase):
         self.assertIs(dispatch["inputs"]["simulator"]["default"], False)
         self.assertEqual(dispatch["inputs"]["game"]["default"], "hl2")
         jobs = document["jobs"]
-        self.assertEqual(list(jobs), [DEVICE_JOB, SIMULATOR_JOB])
+        self.assertEqual(list(jobs), [DEVICE_JOB, "cstrike-d3d9metal", SIMULATOR_JOB])
         simulator = jobs[SIMULATOR_JOB]
         self.assertEqual(simulator["needs"], DEVICE_JOB)
         self.assertEqual(simulator["if"], "github.event_name == 'workflow_dispatch' && inputs.simulator")

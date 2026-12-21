@@ -1,0 +1,38 @@
+CSSource-iOS
+Copyright 2026 CSSource-iOS contributors
+https://github.com/GeORgick777/cssource-ios
+
+This product includes software developed by the CSSource-iOS project.
+
+The original components of this repository are licensed under the Apache License,
+Version 2.0 (the file LICENSE in the root of the repository).
+
+Third-party components keep their own licenses, copyright notices and terms.
+The registry of the external components -- origin, version, license, the files
+taken over, the changes, the notices and the terms of distribution -- is kept
+in docs/LEGAL_AND_LICENSES.md.
+
+When the engine is built with the D3D9METAL profile, it links libd3d9metal.a,
+built from commit 101f37d3d45c760e95e20176f758b9d309c23885 of kanapitsas/mtld3d,
+a fork of athei/mtld3d by Alexander Theissen (zlib license). The notice of the
+LICENSE file of that repository:
+
+  Copyright (c) 2026 Alexander Theissen
+
+  This software is provided 'as-is', without any express or implied
+  warranty. In no event will the authors be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+
+  3. This notice may not be removed or altered from any source distribution.

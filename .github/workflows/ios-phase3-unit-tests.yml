@@ -10,7 +10,16 @@ on:
       - ".github/workflows/ios-phase3-bootstrap.yml"
       - "ci/phase3-ios/**"
       - "ci/tier1-ios/apply_ios_patches.py"
+      - "Scripts/resume_project.py"
       - "ios/CSSourceIOS/**"
+      # test_report_format.py reads the reports and the README files.
+      - "docs/**"
+      - "README.md"
+      - "README.en.md"
+      # test_legal_licenses.py reads the policy, its registry, the license and the notices.
+      - "AGENTS.md"
+      - "LICENSE"
+      - "NOTICE"
 
 permissions:
   contents: read
@@ -60,6 +69,18 @@ jobs:
           test "$(git -C "$upstream" rev-parse HEAD)" = efda7d36c57215bcb0f1e676341e77c448b91a90
           test "$(git -C "$upstream/thirdparty" rev-parse HEAD)" = c5b901ecef515ea068fa8b8a19ca5cd5353905cb
           echo "CSSOURCE_UPSTREAM=$upstream" >> "$GITHUB_ENV"
+
+      - name: Fetch pinned mtld3d sources for patch tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mtld3d="$GITHUB_WORKSPACE/research/upstream/kanapitsas-mtld3d-native"
+          pin=101f37d3d45c760e95e20176f758b9d309c23885
+          mkdir -p "$(dirname "$mtld3d")"
+          git init "$mtld3d"
+          git -C "$mtld3d" fetch --depth 1 https://github.com/kanapitsas/mtld3d.git "$pin"
+          git -C "$mtld3d" checkout --detach FETCH_HEAD
+          test "$(git -C "$mtld3d" rev-parse HEAD)" = "$pin"
 
       # run_unit_tests.py exits with status 1 when a test is skipped: a test that did
       # not run is not a passed test.

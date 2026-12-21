@@ -129,7 +129,7 @@ jobs:
 
       - name: Upload Phase 2 artifacts and logs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ always() }}
+        if: ${{ always() && github.event.repository.private }}
         with:
           name: ios-phase2-arm64-${{ github.sha }}
           path: |
@@ -140,3 +140,27 @@ jobs:
             build/phase2
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload public build diagnostics
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() && !github.event.repository.private }}
+        with:
+          name: ios-phase2-arm64-${{ github.sha }}
+          path: |
+            build/ios-tier1/**/*.txt
+            build/ios-tier1/**/*.log
+            build/ios-tier1/**/*.json
+            build/ios-tier0/**/*.txt
+            build/ios-tier0/**/*.log
+            build/ios-tier0/**/*.json
+            build/ios-vstdlib/**/*.txt
+            build/ios-vstdlib/**/*.log
+            build/ios-vstdlib/**/*.json
+            build/ios-link-probe/**/*.txt
+            build/ios-link-probe/**/*.log
+            build/ios-link-probe/**/*.json
+            build/phase2/**/*.txt
+            build/phase2/**/*.log
+            build/phase2/**/*.json
+          if-no-files-found: warn
+          retention-days: 7

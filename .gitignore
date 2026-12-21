@@ -8,6 +8,10 @@ DerivedData/
 .vscode/
 .idea/
 
+# Python bytecode
+__pycache__/
+*.pyc
+
 # Temporary
 *.log
 *.tmp
@@ -32,3 +36,13 @@ research/upstream/
 *.ipa
 *.app
 *.dSYM/
+
+# Local sessions, device reports and encrypted test deliveries
+.opencode/
+*.ips
+*.dmp
+*.cms
+*.pem
+*.key
+*.vpk
+*.bsp
