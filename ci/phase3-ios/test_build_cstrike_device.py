@@ -168,7 +168,8 @@ esac
         wrapper = SCRIPT.read_text(encoding="utf-8")
         actual = re.findall(r'python3 "\$here/(?:\.\./tier1-ios/)?([^/\s]+\.py)" "\$upstream"', wrapper)
         self.assertIn("audit_renderer_backend.py", expected)
-        self.assertEqual(actual, expected + ["patch_d3d9metal_profile.py", "patch_ios_default_game.py"])
+        self.assertEqual(actual, expected + ["patch_d3d9metal_profile.py", "patch_ios_default_game.py",
+                                             "patch_ios_mobile_input.py", "patch_ios_performance.py"])
 
     def test_d3d9metal_runner_keeps_public_diagnostics_separate_from_the_ipa(self) -> None:
         import yaml

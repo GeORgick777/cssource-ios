@@ -84,3 +84,11 @@ jobs:
       # not run is not a passed test.
       - name: Run the unit tests of ci/phase3-ios
         run: python ci/phase3-ios/run_unit_tests.py
+
+      - name: Run mobile input and performance C++ tests
+        run: |
+          set -euo pipefail
+          for test in mobile_core_test performance_test; do
+            c++ -std=c++11 -Wall -Wextra -Werror "ci/phase3-ios/mobile/$test.cpp" -o "$RUNNER_TEMP/$test"
+            "$RUNNER_TEMP/$test"
+          done

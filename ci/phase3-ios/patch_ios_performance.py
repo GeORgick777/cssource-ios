@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Install the engine-thread performance collector and passive VGUI overlay."""
+from pathlib import Path
+import sys
+
+
+ASSETS = Path(__file__).resolve().parent / "mobile"
+
+
+def apply(root: Path) -> None:
+    edits = {
+        "engine/host.cpp": (
+            (b"void _Host_RunFrame_Render()\n", b"""#if defined(IOS) && !defined(SWDS)
+#include "cssource_performance_engine.inc"
+#endif
+
+void _Host_RunFrame_Render()
+"""),
+            (b"\t\t\t_Host_RunFrame_Render();", b"""#if defined(IOS) && !defined(SWDS)
+\t\t\tCSSourcePerfRender(_Host_RunFrame_Render);
+#else
+\t\t\t_Host_RunFrame_Render();
+#endif"""),
+        ),
+        "engine/vgui_baseui_interface.cpp": (
+            (b'#include <vgui_controls/Panel.h>', b'''#include <vgui_controls/Panel.h>
+#if defined(IOS) && !defined(SWDS)
+#include "VGuiMatSurface/IMatSystemSurface.h"
+#include "vgui/IScheme.h"
+#include "vgui_controls/PHandle.h"
+#include "cssource_performance.h"
+#endif'''),
+            (b"void CEngineVGui::Paint( PaintMode_t mode )", b"""#if defined(IOS) && !defined(SWDS)
+#include "cssource_performance_overlay.inc"
+extern bool CSSourcePerfOverlayVisible();
+
+class CSSourcePerfPanel : public vgui::Panel
+{
+public:
+    explicit CSSourcePerfPanel(vgui::Panel *parent) : vgui::Panel(parent, "CSSourcePerformance")
+    {
+        SetMouseInputEnabled(false);
+        SetKeyBoardInputEnabled(false);
+        SetPaintBackgroundEnabled(false);
+        SetZPos(151);
+        SetVisible(false);
+    }
+    void Paint() override
+    {
+        auto *scheme = vgui::scheme()->GetIScheme(GetScheme());
+        if (scheme)
+            CSSourceDrawPerformance(scheme->GetFont("DefaultFixedDropShadow", false));
+    }
+};
+#endif
+
+void CEngineVGui::Paint( PaintMode_t mode )"""),
+            (b"\tpanel->Repaint();", b"""#if defined(IOS) && !defined(SWDS)
+\tstatic vgui::DHANDLE<CSSourcePerfPanel> perfPanel;
+\tif (!perfPanel.Get() && CSSourcePerfOverlayVisible())
+\t\tperfPanel = new CSSourcePerfPanel(panel);
+\tif (auto *overlay = perfPanel.Get())
+\t{
+\t\toverlay->SetVisible(CSSourcePerfOverlayVisible());
+\t\tint width, height;
+\t\tpanel->GetSize(width, height);
+\t\toverlay->SetBounds(0, 0, width, height);
+\t}
+#endif
+\tpanel->Repaint();"""),
+        ),
+    }
+    files = {}
+    for path, replacements in edits.items():
+        target = root / path
+        source = target.read_bytes()
+        for original, replacement in replacements:
+            if source.count(replacement) == 1:
+                continue
+            if source.count(original) != 1:
+                raise ValueError(f"{path}: missing or ambiguous performance anchor: {original!r}")
+            source = source.replace(original, replacement, 1)
+        files[target] = source
+    launcher = root / "launcher_main/ios/Launchdiag.m"
+    source = launcher.read_bytes()
+    old = b'[argstitle setText:@"Command-line arguments:"];'
+    new = b'[argstitle setText:@"Launch console (use -cssource-perf)"];'
+    if source.count(new) != 1:
+        if source.count(old) != 1:
+            raise ValueError("Launchdiag.m: launch console anchor not found")
+        files[launcher] = source.replace(old, new, 1)
+    host = root / "engine/host.cpp"
+    host_source = files[host]
+    includes = b'#if defined(IOS) && !defined(SWDS)\n#include <mach/mach.h>\n#include <sys/resource.h>\n#include "cssource_performance.h"\n#endif\n\n'
+    if includes not in host_source:
+        files[host] = includes + host_source
+    for name in ("performance.h", "performance_engine.inc", "performance_overlay.inc"):
+        files[root / "engine" / f"cssource_{name}"] = (ASSETS / name).read_bytes()
+    for target, contents in files.items():
+        target.write_bytes(contents)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(f"usage: {sys.argv[0]} <disposable engine tree>")
+    apply(Path(sys.argv[1]))
