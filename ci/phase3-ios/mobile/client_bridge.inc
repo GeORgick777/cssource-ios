@@ -72,8 +72,8 @@ void CTouchControls::AddCSSourceDefaults()
     AddButton("look", "", "_look", .34f, 0, 1, 1, color, 0, 0, 0);
     AddButton("menu", "vgui/touch/menu", "gameui_activate", .025f, .045f, .105f, .19f, color, 0, 0, 0);
     AddButton("buy", "vgui/touch/buy", "buymenu", .12f, .045f, .20f, .19f, color, 0, 0, 0);
-    AddButton("edit", "vgui/touch/settings", "touch_enableedit", .215f, .045f, .295f, .19f, color, 0, 0, 0);
-    AddButton("perf", "", "cssource_mobile_settings", .215f, .23f, .295f, .38f, color, 0, 0, 0);
+    AddButton("edit", "vgui/touch/settings", "cssource_mobile_settings", .215f, .045f, .295f, .19f, color, 0, 0, 0);
+    AddButton("perf", "", "cssource_perf overlay", .215f, .23f, .295f, .38f, color, 0, 0, 0);
     AddButton("invprev", "vgui/touch/prev_weap", "invprev", .025f, .23f, .105f, .38f, color, 0, 0, 0);
     AddButton("invnext", "vgui/touch/next_weap", "invnext", .12f, .23f, .20f, .38f, color, 0, 0, 0);
     AddButton("reload", "vgui/touch/reload", "+reload", .77f, .72f, .85f, .88f, color, 0, 0, 0);

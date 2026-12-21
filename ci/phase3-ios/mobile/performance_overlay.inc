@@ -8,7 +8,9 @@ static void CSSourceDrawPerformance(vgui::HFont font)
     const auto *perf = CSSourcePerfOverlay(graphs);
     if (!perf || !font || !g_pMatSystemSurface)
         return;
-    const int x = 24, y = 24, width = 298;
+    int screenWidth, screenHeight;
+    vgui::surface()->GetScreenSize(screenWidth, screenHeight);
+    const int width = 298, x = MAX(8, (screenWidth - width) / 2), y = MAX(8, screenHeight / 26);
     vgui::surface()->DrawSetColor(16, 19, 21, 192);
     vgui::surface()->DrawFilledRect(x, y, x + width, y + (graphs ? 158 : 58));
     if (!perf->history.size())

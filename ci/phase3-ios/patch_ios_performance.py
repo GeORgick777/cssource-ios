@@ -10,6 +10,10 @@ ASSETS = Path(__file__).resolve().parent / "mobile"
 def apply(root: Path) -> None:
     edits = {
         "engine/host.cpp": (
+            (b'#include "sys_mainwind.h"', b'''#include "sys_mainwind.h"
+#if defined(IOS) && !defined(SWDS)
+#include "igame.h"
+#endif'''),
             (b"void _Host_RunFrame_Render()\n", b"""#if defined(IOS) && !defined(SWDS)
 #include "cssource_performance_engine.inc"
 #endif

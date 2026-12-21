@@ -89,9 +89,9 @@ CON_COMMAND(cssource_perf, "Performance monitoring: on/off, overlay [on/off], gr
         return;
     }
     ConVarRef mapLoad("dev_loadtime_map_elapsed");
-    Msg("Performance: collecting=%d overlay=%d graphs=%d frames=%llu mean=%.1f FPS range=%.1f..%.1f peak=%.2f ms measured=%.1f s\n",
+    Msg("Performance: collecting=%d overlay=%d graphs=%d frames=%llu mean=%.1f FPS / %.2f ms range=%.1f..%.1f peak=%.2f ms measured=%.1f s\n",
         cssource_perf_enable.GetBool(), cssource_perf_overlay.GetBool(), cssource_perf_graphs.GetBool(),
-        cssourcePerf.frames, cssourcePerf.meanFps(), cssourcePerf.minimumFps, cssourcePerf.maximumFps,
+        cssourcePerf.frames, cssourcePerf.meanFps(), cssourcePerf.meanFrameMs(), cssourcePerf.minimumFps, cssourcePerf.maximumFps,
         cssourcePerf.peakFrameMs, cssourcePerf.elapsedSeconds());
     if (mapLoad.IsValid() && mapLoad.GetFloat() > 0)
         Msg("Last map load: %.2f s\n", mapLoad.GetFloat());
