@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from patch_d3d9metal_profile import MTLD3D_COMMIT
-from patch_mtld3d_ios_texture_trace import BC_EDITS, EDITS, FRAME_EDITS, patch_tree
+from patch_mtld3d_ios_texture_trace import BC_EDITS, EDITS, FRAME_EDITS, GPU_EDITS, patch_tree
 
 
 UPSTREAM = Path(__file__).resolve().parents[2] / "research/upstream/kanapitsas-mtld3d-native"
@@ -18,7 +18,7 @@ class MetalTextureTraceTest(unittest.TestCase):
             self.skipTest("requires the pinned mtld3d checkout")
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            files = {name for name, _, _ in (*EDITS, *BC_EDITS, *FRAME_EDITS)}
+            files = {name for name, _, _ in (*EDITS, *BC_EDITS, *FRAME_EDITS, *GPU_EDITS)}
             for name in files:
                 source = subprocess.check_output(
                     ["git", "-C", str(UPSTREAM), "show", f"{MTLD3D_COMMIT}:{name}"]
@@ -27,8 +27,10 @@ class MetalTextureTraceTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(source)
 
-            self.assertEqual(patch_tree(root), len(files))
+            self.assertEqual(patch_tree(root), len(files) + 1)
             self.assertEqual(patch_tree(root), 0)
+            gpu_time = (root / GPU_EDITS[0][0]).read_bytes()
+            self.assertLess(gpu_time.index(b"cssource_gpu_metrics::record"), gpu_time.index(b"if !perf_enabled()"))
             encoder = (root / EDITS[0][0]).read_bytes()
             self.assertLess(encoder.index(b'"texture.record'), encoder.index(
                 b"self.batch_create_textures(", encoder.index(b'"texture.record')

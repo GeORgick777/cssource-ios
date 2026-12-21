@@ -185,10 +185,26 @@ FRAME_EDITS = (
     ),
 )
 
+GPU_EDITS = (
+    (
+        "unix/unix/src/metal/gpu_time.rs",
+        b"/// One role's sums since the last drain.\n",
+        b"#[cfg(target_os = \"ios\")]\nmod cssource_gpu_metrics;\n\n/// One role's sums since the last drain.\n",
+    ),
+    (
+        "unix/unix/src/metal/gpu_time.rs",
+        b"        if !perf_enabled() {\n",
+        b"""        #[cfg(target_os = "ios")]
+        cssource_gpu_metrics::record(|| cb.GPUStartTime(), || cb.GPUEndTime());
+        if !perf_enabled() {
+""",
+    ),
+)
+
 
 def patch_tree(root: Path) -> int:
     pending = {}
-    for name, anchor, replacement in (*EDITS, *BC_EDITS, *FRAME_EDITS):
+    for name, anchor, replacement in (*EDITS, *BC_EDITS, *FRAME_EDITS, *GPU_EDITS):
         path = root / name
         data = pending[path] if path in pending else path.read_bytes()
         if b"\r\n" in data:
@@ -199,6 +215,11 @@ def patch_tree(root: Path) -> int:
         if data.count(anchor) != 1 or replacement in data:
             raise ValueError(f"expected one iPhoneOS texture patch anchor in {path}")
         pending[path] = data.replace(anchor, replacement, 1)
+    telemetry = root / "unix/unix/src/metal/gpu_time/cssource_gpu_metrics.rs"
+    asset = (Path(__file__).with_name("mobile") / "gpu_metrics.rs").read_bytes()
+    if not telemetry.exists() or telemetry.read_bytes() != asset:
+        telemetry.parent.mkdir(parents=True, exist_ok=True)
+        pending[telemetry] = asset
     for path, data in pending.items():
         path.write_bytes(data)
     return len(pending)

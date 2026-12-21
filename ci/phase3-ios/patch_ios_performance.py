@@ -33,6 +33,23 @@ void _Host_RunFrame_Render()
 \t\t\t_Host_RunFrame_Render();
 #endif"""),
         ),
+        "materialsystem/shaderapidx9/d3d9metal/host.cpp": (
+            (b'bool D3D9Metal_InitHost( void )\n', b'''extern "C" void CSSourceMetalCollect(unsigned enabled);
+extern "C" unsigned long long CSSourceMetalTakeNanos();
+
+// Keep the Rust entry points from the static archive in the shader module.
+extern "C" __attribute__((visibility("default")))
+unsigned long long CSSourceMetalPerf(unsigned command)
+{
+    if (command == 2)
+        return CSSourceMetalTakeNanos();
+    CSSourceMetalCollect(command);
+    return 0;
+}
+
+bool D3D9Metal_InitHost( void )
+'''),
+        ),
         "engine/vgui_baseui_interface.cpp": (
             (b'#include <vgui_controls/Panel.h>', b'''#include <vgui_controls/Panel.h>
 #if defined(IOS) && !defined(SWDS)
@@ -97,7 +114,7 @@ void CEngineVGui::Paint( PaintMode_t mode )"""),
     ).read_bytes()
     host = root / "engine/host.cpp"
     host_source = files[host]
-    includes = b'#if defined(IOS) && !defined(SWDS)\n#include <mach/mach.h>\n#include <sys/resource.h>\n#include "cssource_performance.h"\n#endif\n\n'
+    includes = b'#if defined(IOS) && !defined(SWDS)\n#include <dlfcn.h>\n#include <mach/mach.h>\n#include <sys/resource.h>\n#include "cssource_performance.h"\n#endif\n\n'
     if includes not in host_source:
         files[host] = includes + host_source
     for name in ("performance.h", "performance_engine.inc", "performance_overlay.inc"):

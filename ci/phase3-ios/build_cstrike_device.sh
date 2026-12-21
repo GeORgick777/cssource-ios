@@ -239,6 +239,9 @@ PY
     grep -Eq "[[:space:]]_${symbol}$" "$out/sdl-exports.txt" || fail "missing SDL UIKit bridge export: $symbol"
     printf 'SDL UIKit export: %s\n' "$symbol"
   done
+  xcrun nm -gU "$app/libshaderapidx9.dylib" > "$out/shader-exports.txt"
+  grep -Eq '[[:space:]]_CSSourceMetalPerf$' "$out/shader-exports.txt" || fail 'missing Metal telemetry export'
+  printf 'Metal telemetry export: CSSourceMetalPerf\n'
   for binary in hl2_launcher libshaderapidx9.dylib; do
     build_version="$(xcrun vtool -show-build "$app/$binary")"
     printf '%s\n' "$build_version"

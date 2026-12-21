@@ -92,3 +92,9 @@ jobs:
             c++ -std=c++11 -Wall -Wextra -Werror "ci/phase3-ios/mobile/$test.cpp" -o "$RUNNER_TEMP/$test"
             "$RUNNER_TEMP/$test"
           done
+
+      - name: Run Metal telemetry counter tests
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal
+          rustc +1.99.0 --edition=2024 --test ci/phase3-ios/mobile/gpu_metrics.rs -o "$RUNNER_TEMP/gpu_metrics_test"
+          "$RUNNER_TEMP/gpu_metrics_test"
