@@ -88,8 +88,8 @@ jobs:
       - name: Run mobile input and performance C++ tests
         run: |
           set -euo pipefail
-          for test in mobile_core_test performance_test; do
-            c++ -std=c++11 -Wall -Wextra -Werror "ci/phase3-ios/mobile/$test.cpp" -o "$RUNNER_TEMP/$test"
+          for test in mobile_core_test performance_test performance_worker_test; do
+            c++ -std=c++11 -pthread -Wall -Wextra -Werror "ci/phase3-ios/mobile/$test.cpp" -o "$RUNNER_TEMP/$test"
             "$RUNNER_TEMP/$test"
           done
 
