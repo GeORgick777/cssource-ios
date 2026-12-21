@@ -179,12 +179,18 @@ esac
         self.assertEqual(job["runs-on"], "macos-15")
         self.assertIn("!inputs.simulator", job["if"])
         self.assertTrue(any("build_cstrike_device.sh" in step.get("run", "") for step in job["steps"]))
-        diagnostics, binary = [step for step in job["steps"] if "upload-artifact@" in step.get("uses", "")]
+        diagnostics, binary, encrypted = [step for step in job["steps"] if "upload-artifact@" in step.get("uses", "")]
         paths = diagnostics["with"]["path"].splitlines()
         self.assertTrue(paths and all(path.endswith(".txt") for path in paths))
         self.assertEqual(binary["if"], "${{ success() && inputs.upload_device_ipa && github.event.repository.private }}")
         self.assertTrue(binary["with"]["path"].endswith("/CSSource-iOS-cstrike-*-build-*.ipa"))
         self.assertEqual(binary["with"]["if-no-files-found"], "error")
+        self.assertEqual(encrypted["if"], "${{ success() && inputs.ipa_recipient != '' }}")
+        self.assertTrue(encrypted["with"]["path"].endswith("/CSSource-iOS-cstrike-*-build-*.ipa.cms"))
+        self.assertEqual(encrypted["with"]["retention-days"], 1)
+        seal = next(step for step in job["steps"] if step["name"] == "Encrypt the test IPA for delivery")
+        self.assertEqual(seal["if"], encrypted["if"])
+        self.assertIn('cms -encrypt -binary -aes-256-gcm', seal["run"])
 
 
 if __name__ == "__main__":

@@ -11,6 +11,10 @@ on:
         description: Retain the verified IPA on a private repository after confirming redistribution rights
         type: boolean
         default: false
+      ipa_recipient:
+        description: Base64 public certificate for encrypted delivery to the device tester
+        type: string
+        required: false
       game:
         description: >-
           Game target passed to package-ipa.sh as GAME (waf --build-games).
@@ -293,6 +297,34 @@ jobs:
           path: ${{ runner.temp }}/cstrike-device/CSSource-iOS-cstrike-*-build-*.ipa
           if-no-files-found: error
           retention-days: 7
+
+      - name: Encrypt the test IPA for delivery
+        if: ${{ success() && inputs.ipa_recipient != '' }}
+        shell: bash
+        env:
+          IPA_RECIPIENT: ${{ inputs.ipa_recipient }}
+        run: |
+          set -euo pipefail
+          umask 077
+          run="$RUNNER_TEMP/cstrike-device"
+          openssl3="$(brew --prefix openssl@3)/bin/openssl"
+          test -x "$openssl3"
+          python3 -c 'import base64, os, sys; sys.stdout.buffer.write(base64.b64decode(os.environ["IPA_RECIPIENT"], validate=True))' > "$run/recipient.pem"
+          "$openssl3" x509 -in "$run/recipient.pem" -noout -checkend 0
+          shopt -s nullglob
+          ipas=("$run"/CSSource-iOS-cstrike-*-build-*.ipa)
+          test "${#ipas[@]}" -eq 1
+          "$openssl3" cms -encrypt -binary -aes-256-gcm -outform DER -in "${ipas[0]}" -out "${ipas[0]}.cms" "$run/recipient.pem"
+          test -s "${ipas[0]}.cms"
+
+      - name: Retain encrypted device IPA
+        if: ${{ success() && inputs.ipa_recipient != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cstrike-d3d9metal-encrypted-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cstrike-device/CSSource-iOS-cstrike-*-build-*.ipa.cms
+          if-no-files-found: error
+          retention-days: 1
 
   # Runtime gates (opt-in, workflow_dispatch with simulator=true). The engine is built a
   # second time, for the iOS Simulator, from the same pinned sources and the same patch
