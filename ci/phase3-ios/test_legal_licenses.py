@@ -3,7 +3,7 @@
 
 ``docs/LEGAL_AND_LICENSES.md`` holds three things that must not drift apart: the
 open-source usage policy of the owner of the project (word for word, the same text
-as in ``AGENTS.md``), the registry of the external components with their eleven
+as recorded in the public registry), the external components with their eleven
 fields, and the historical record of the license audit of Phase 0. The original
 components are licensed under Apache-2.0 (``LICENSE``) with the notice of origin
 (``NOTICE``), and both README files thank the authors.
@@ -40,7 +40,6 @@ except ImportError:  # without the parser the workflow cannot be read: a failure
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-AGENTS = ROOT / "AGENTS.md"
 REGISTRY = ROOT / "docs/LEGAL_AND_LICENSES.md"
 LICENSE = ROOT / "LICENSE"
 NOTICE = ROOT / "NOTICE"
@@ -112,7 +111,7 @@ LINK = re.compile(r"\]\((https://github\.com/[^)]+)\)")
 
 
 def read(path: Path) -> str:
-    # Universal line endings: AGENTS.md has CRLF in a working tree on Windows.
+    # Normalize line endings for checksum verification on all hosts.
     return path.read_text(encoding="utf-8")
 
 
@@ -231,26 +230,21 @@ class PolicyAndLicenseTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.agents = read(AGENTS)
         cls.registry = read(REGISTRY)
 
-    def test_the_policy_is_the_same_text_in_both_files_and_matches_its_checksum(self) -> None:
-        in_agents = policy_of(self.agents)
-        self.assertEqual(in_agents, policy_of(self.registry))
-        self.assertEqual(sha256(in_agents.encode("utf-8")), POLICY_SHA256)
+    def test_the_public_policy_matches_its_checksum(self) -> None:
+        policy = policy_of(self.registry)
+        self.assertEqual(sha256(policy.encode("utf-8")), POLICY_SHA256)
         # The nine sections and the eight steps of the fourth are all there.
-        self.assertEqual(len(re.findall(r"(?m)^[1-9]\. ", in_agents)), 17)
-        self.assertEqual(in_agents.count("\n"), POLICY_LINES)
-        self.assertNotIn("\r", in_agents)
-        self.assertNotIn("\ufffd", in_agents)
+        self.assertEqual(len(re.findall(r"(?m)^[1-9]\. ", policy)), 17)
+        self.assertEqual(policy.count("\n"), POLICY_LINES)
+        self.assertNotIn("\r", policy)
+        self.assertNotIn("\ufffd", policy)
 
-    def test_the_registry_opens_with_the_policy_and_both_files_name_the_test(self) -> None:
+    def test_the_registry_opens_with_the_policy_and_names_its_test(self) -> None:
         self.assertIn(BEGIN, section(self.registry, 2, "1."))
         self.assertIn(POLICY_SHA256, self.registry)
-        for name in ("ci/phase3-ios/test_legal_licenses.py", "docs/LEGAL_AND_LICENSES.md"):
-            self.assertIn(name, self.agents)
-        # The policy stands in AGENTS.md once, before the engineering rules.
-        self.assertLess(self.agents.index(END), self.agents.index("\n## Engineering\n"))
+        self.assertIn("ci/phase3-ios/test_legal_licenses.py", self.registry)
 
     def test_the_historical_record_is_unchanged_and_dated(self) -> None:
         record = history(self.registry)
@@ -316,7 +310,7 @@ class PolicyAndLicenseTest(unittest.TestCase):
         document = yaml.safe_load(read(WORKFLOW))
         on = document.get(True, document.get("on"))
         paths = on["push"]["paths"]
-        for path in ("AGENTS.md", "LICENSE", "NOTICE", "README.md", "README.en.md", "docs/**", "ci/phase3-ios/**"):
+        for path in ("LICENSE", "NOTICE", "README.md", "README.en.md", "docs/**", "ci/phase3-ios/**"):
             with self.subTest(path=path):
                 self.assertIn(path, paths)
 

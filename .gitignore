@@ -46,3 +46,23 @@ research/upstream/
 *.key
 *.vpk
 *.bsp
+
+# Internal working documents and local session tools
+/AGENTS.md
+/PROJECT_PLAN.md
+/docs/PROJECT_STATE.md
+/docs/EXECUTION_QUEUE.md
+/docs/DECISIONS.md
+/docs/AUTONOMOUS_HANDOFF.md
+/docs/M2_1_HANDOFF.md
+/docs/COMMIT_MESSAGE_UTF8_RECOVERY.md
+/docs/research/IOS_BUNDLE_DYLIB_AUDIT.md
+/docs/research/IOS_BUNDLE_DYLIB_INVENTORY.md
+/docs/research/IOS_CLIENT_DYLD_FORENSICS.md
+/docs/research/IOS_CLIENT_INITIALIZERS_50526090888.md
+/docs/research/IOS_METAL_BLACK_SCREEN.md
+/docs/research/IOS_METAL_TEXTURE_ABORT.md
+/Scripts/resume_project.py
+/ci/phase3-ios/test_resume_project.py
+/docs/RESTART_BASELINE_2026-12-19.md
+/docs/RESTART_TASK_M2_1_M3.md

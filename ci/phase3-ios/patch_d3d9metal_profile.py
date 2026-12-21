@@ -13,7 +13,7 @@ Direct3D 9 implementation on Metal with the Win32 ABI of ``d3d9.h``: ``shaderapi
 real ``dx9sdk`` headers, links the library into itself and calls it through the ordinary vtables.
 The profile needs no ToGL, no GL, no ANGLE and no translation layers between the engine and Metal.
 The decision for this backend is ADR 0008 (``docs/ADR``); until the ADR is written,
-``docs/M2_1_HANDOFF.md`` holds its evidence and its state.
+See ``docs/ADR/0008-device-d3d9metal.md`` for the renderer decision.
 
 What the transformation does to the tree:
 
