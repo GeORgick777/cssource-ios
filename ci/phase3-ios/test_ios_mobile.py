@@ -11,7 +11,7 @@ from patch_ios_performance import apply as apply_performance
 UPSTREAM = Path(os.environ.get("CSSOURCE_UPSTREAM", "research/upstream/source-engine-ios-render-build"))
 INPUTS = (
     "public/inputsystem/InputEnums.h", "inputsystem/touch_sdl.cpp", "inputsystem/inputsystem.cpp",
-    "inputsystem/inputsystem.h", "engine/sys_mainwind.cpp", "game/client/touch.cpp",
+    "inputsystem/inputsystem.h", "engine/sys_mainwind.cpp", "appframework/sdlmgr.cpp", "game/client/touch.cpp",
     "game/client/touch.h", "game/client/in_touch.cpp", "game/client/cdll_client_int.cpp",
     "engine/host.cpp", "engine/vgui_baseui_interface.cpp", "launcher_main/ios/Launchdiag.m",
 )

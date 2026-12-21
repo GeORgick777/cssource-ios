@@ -31,6 +31,13 @@ def apply(root: Path) -> None:
     edit("public/inputsystem/InputEnums.h", "\tIE_FingerMotion,", "\tIE_FingerMotion,\n\tIE_CSSourceTouchReset,")
     edit("engine/sys_mainwind.cpp", "\tcase IE_FingerDown:",
          "\tcase IE_CSSourceTouchReset:\n\tcase IE_FingerDown:")
+    sdl_manager = "appframework/sdlmgr.cpp"
+    # SDL drives Source's menu cursor from touch, but a gameplay gesture must
+    # not also press a mouse bind (usually +attack). Never drop the matching up.
+    at_start(sdl_manager, "\t\t\tcase SDL_MOUSEBUTTONDOWN:\n\t\t\t{",
+             "\t\t\t\tstatic bool touchMouseHeld = false;\n\t\t\t\tif (event.button.which == SDL_TOUCH_MOUSEID)\n\t\t\t\t{\n\t\t\t\t\tconst bool down = event.type == SDL_MOUSEBUTTONDOWN;\n\t\t\t\t\tif (down ? !m_bCursorVisible : !touchMouseHeld)\n\t\t\t\t\t\tbreak;\n\t\t\t\t\ttouchMouseHeld = down;\n\t\t\t\t}")
+    at_start(sdl_manager, "\t\t\tcase SDL_MOUSEMOTION:\n\t\t\t{",
+             "\t\t\t\tif (event.motion.which == SDL_TOUCH_MOUSEID && !m_bCursorVisible)\n\t\t\t\t\tbreak;")
     source = "inputsystem/touch_sdl.cpp"
     edit(source, '#include "SDL_touch.h"', '#include "SDL_touch.h"\n#if defined(IOS)\n#include <dlfcn.h>\n#include <mutex>\n#include "cssource_mobile_input.h"\n#endif')
     edit(source, 'struct FingerSlot {', '#if defined(IOS)\n#include "cssource_sdl_bridge.inc"\n#else\nstruct FingerSlot {')
