@@ -32,12 +32,12 @@ def apply(root: Path) -> None:
     edit("engine/sys_mainwind.cpp", "\tcase IE_FingerDown:",
          "\tcase IE_CSSourceTouchReset:\n\tcase IE_FingerDown:")
     source = "inputsystem/touch_sdl.cpp"
-    edit(source, '#include "SDL_touch.h"', '#include "SDL_touch.h"\n#if defined(IOS)\n#include <mutex>\n#include "cssource_mobile_input.h"\n#endif')
+    edit(source, '#include "SDL_touch.h"', '#include "SDL_touch.h"\n#if defined(IOS)\n#include <dlfcn.h>\n#include <mutex>\n#include "cssource_mobile_input.h"\n#endif')
     edit(source, 'struct FingerSlot {', '#if defined(IOS)\n#include "cssource_sdl_bridge.inc"\n#else\nstruct FingerSlot {')
     edit(source, 'void CInputSystem::InitializeTouch( void )', '#endif\n\nvoid CInputSystem::InitializeTouch( void )')
     edit(source, '\tm_bJoystickInitialized = true;\n\tSDL_AddEventWatch(TouchSDLWatcher, this);',
          '#if defined(IOS)\n\tcssourceFingerSlots.reset();\n\tcssourceTouchBuffer = cssource::TouchBuffer{};'
-         '\n\tm_bTouchInitialized = true;\n\tSDL_AddEventWatch(CSSourceTouchWatch, this);'
+         '\n\tCSSourceConfigureResetEvent();\n\tm_bTouchInitialized = true;\n\tSDL_AddEventWatch(CSSourceTouchWatch, this);'
          '\n#else\n\tm_bJoystickInitialized = true;\n\tSDL_AddEventWatch(TouchSDLWatcher, this);\n#endif')
     edit(source, '\tSDL_DelEventWatch( TouchSDLWatcher, this );',
          '#if defined(IOS)\n\tSDL_DelEventWatch(CSSourceTouchWatch, this);\n#else\n\tSDL_DelEventWatch( TouchSDLWatcher, this );\n#endif')
@@ -112,6 +112,8 @@ def apply(root: Path) -> None:
          '- (void)safeAreaInsetsDidChange\n{\n    [super safeAreaInsetsDidChange];\n    CSSourceUpdateSafeArea(self);\n}\n\n- (instancetype)initWithFrame:(CGRect)frame')
     edit(uikit, '- (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event\n{',
          '- (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event\n{\n    CSSourceUpdateSafeArea(self);')
+    edit(uikit, '- (void)touchesCancelled:(NSSet *)touches withEvent:(UIEvent *)event\n{',
+         '- (void)touchesCancelled:(NSSet *)touches withEvent:(UIEvent *)event\n{\n    CSSourceUIKitResetTouch();')
     # Claim exactly one non-movement action in overlapping custom layouts, then
     # allow the look region only when no button captured the gesture.
     edit(touch, "\tif( ev->type == IE_FingerDown )\n\t{\n\t\tfor( it = btns.begin();",

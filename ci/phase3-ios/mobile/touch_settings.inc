@@ -98,4 +98,5 @@ CON_COMMAND(cssource_mobile_settings, "Open mobile input and performance setting
     gTouch.ResetCSSourceTouch();
     cssourceSettings->MoveToCenterOfScreen();
     cssourceSettings->Activate();
+    cssourceSettings->MoveToFront();
 }
