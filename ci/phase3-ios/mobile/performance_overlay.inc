@@ -28,8 +28,11 @@ static void CSSourceDrawPerformance(vgui::HFont font)
     if (point.footprintMiB >= 0)
         Q_snprintf(memory, sizeof memory, "%.0f MiB", point.footprintMiB);
     g_pMatSystemSurface->DrawColoredText(font, x + 6, y + 4 + line, 255, 255, 255, 255, "CPU %s | Mem %s", cpu, memory);
+    char gpu[30] = "GPU n/a";
+    if (point.gpuWindowMs >= 0)
+        Q_snprintf(gpu, sizeof gpu, "GPU %.1f ms/window", point.gpuWindowMs);
     g_pMatSystemSurface->DrawColoredText(font, x + 6, y + 4 + 2 * line, 206, 210, 213, 255,
-                    "Render CPU %.1f ms | GPU n/a", point.renderCpuMs);
+                    "Render CPU %.1f ms | %s", point.renderCpuMs, gpu);
     if (!graphs || perf->history.size() < 2)
         return;
     struct Series {

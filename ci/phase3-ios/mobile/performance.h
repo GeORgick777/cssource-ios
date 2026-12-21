@@ -28,7 +28,7 @@ private:
 
 struct PerformancePoint {
     double fps, meanFrameMs, peakFrameMs, renderCpuMs;
-    double cpuPercent, footprintMiB;
+    double cpuPercent, footprintMiB, gpuWindowMs;
 };
 
 // Owned exclusively by the engine thread. Input timestamps are monotonic
@@ -56,7 +56,7 @@ public:
 
     bool sampleDue() const { return windowMs_ >= 250; }
 
-    void sample(double cpu, double memory) {
+    void sample(double cpu, double memory, double gpuWindowMs = -1) {
         if (!windowCount_)
             return;
         const double fps = 1000 * windowCount_ / windowMs_;
@@ -65,7 +65,7 @@ public:
         if (fps > maximumFps)
             maximumFps = fps;
         history.push({fps, windowMs_ / windowCount_, windowPeakMs_,
-                      windowRenderMs_ / windowCount_, cpu, memory});
+                      windowRenderMs_ / windowCount_, cpu, memory, gpuWindowMs});
         windowMs_ = windowPeakMs_ = windowRenderMs_ = 0;
         windowCount_ = 0;
     }

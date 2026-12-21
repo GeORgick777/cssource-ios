@@ -7,6 +7,15 @@ ConVar cssource_perf_graphs("cssource_perf_graphs", "0", FCVAR_ARCHIVE);
 double cssourceLastCPU = -1;
 double cssourceLastCPUSample = -1;
 bool cssourceWasCollecting = false;
+using MetalPerf = unsigned long long (*)(unsigned);
+MetalPerf cssourceMetalPerf = nullptr;
+
+void CSSourcePerfStartMetal()
+{
+    cssourceMetalPerf = reinterpret_cast<MetalPerf>(dlsym(RTLD_DEFAULT, "CSSourceMetalPerf"));
+    if (cssourceMetalPerf)
+        cssourceMetalPerf(1);
+}
 void CSSourcePerfReset();
 void CSSourcePerfStatus();
 bool CSSourcePerfApply(const char *action, const char *value);
@@ -58,13 +67,22 @@ void CSSourcePerfSample(double now)
     if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS &&
         count >= TASK_VM_INFO_REV1_COUNT)
         memory = info.phys_footprint / (1024.0 * 1024.0);
-    cssourcePerf.sample(cpu, memory);
+    double gpu = -1;
+    if (cssourceMetalPerf)
+    {
+        const auto nanos = cssourceMetalPerf(2);
+        if (nanos != ~0ULL)
+            gpu = nanos / 1000000.0;
+    }
+    cssourcePerf.sample(cpu, memory, gpu);
 }
 
 void CSSourcePerfReset()
 {
     cssourcePerf.reset();
     cssourceLastCPU = cssourceLastCPUSample = -1;
+    if (cssourceWasCollecting && cssourceMetalPerf)
+        cssourceMetalPerf(1);
 }
 } // namespace
 
@@ -113,8 +131,8 @@ void CSSourcePerfStatus()
     if (cssourcePerf.history.size())
     {
         const auto point = cssourcePerf.history.at(cssourcePerf.history.size() - 1);
-        Msg("Latest: %.1f FPS %.2f ms, render CPU wall %.2f ms, CPU %.1f%%, footprint %.1f MiB (-1 = unavailable); GPU utilization unavailable\n",
-            point.fps, point.meanFrameMs, point.renderCpuMs, point.cpuPercent, point.footprintMiB);
+        Msg("Latest: %.1f FPS %.2f ms, render CPU wall %.2f ms, CPU %.1f%%, footprint %.1f MiB, Metal buffer time %.2f ms/window (-1 = unavailable)\n",
+            point.fps, point.meanFrameMs, point.renderCpuMs, point.cpuPercent, point.footprintMiB, point.gpuWindowMs);
     }
 }
 } // namespace
@@ -134,6 +152,8 @@ void CSSourcePerfRender(void (*render)())
     {
         if (cssourceWasCollecting)
         {
+            if (cssourceMetalPerf)
+                cssourceMetalPerf(0);
             cssourcePerf.pause();
             cssourceLastCPU = cssourceLastCPUSample = -1;
             cssourceWasCollecting = false;
@@ -141,7 +161,11 @@ void CSSourcePerfRender(void (*render)())
         render();
         return;
     }
-    cssourceWasCollecting = true;
+    if (!cssourceWasCollecting)
+    {
+        CSSourcePerfStartMetal();
+        cssourceWasCollecting = true;
+    }
     const double start = Plat_FloatTime();
     render();
     const double end = Plat_FloatTime();

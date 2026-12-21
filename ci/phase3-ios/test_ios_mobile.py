@@ -33,6 +33,9 @@ class MobilePatchTest(unittest.TestCase):
                 "git", "-C", str(UPSTREAM / "thirdparty"), "show",
                 f"c5b901ecef515ea068fa8b8a19ca5cd5353905cb:{sdl_view.as_posix()}",
             ]))
+            host = root / "materialsystem/shaderapidx9/d3d9metal/host.cpp"
+            host.parent.mkdir(parents=True)
+            host.write_bytes((Path(__file__).with_name("d3d9metal") / "host.cpp").read_bytes())
             apply_input(root)
             apply_performance(root)
             snapshot = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
