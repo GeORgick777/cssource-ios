@@ -76,6 +76,7 @@ bool D3D9Metal_InitHost( void )
         "engine/vgui_baseui_interface.cpp": (
             (b'#include <vgui_controls/Panel.h>', b'''#include <vgui_controls/Panel.h>
 #if defined(IOS) && !defined(SWDS)
+#include <dlfcn.h>
 #include "VGuiMatSurface/IMatSystemSurface.h"
 #include "vgui/IScheme.h"
 #include "vgui_controls/PHandle.h"
