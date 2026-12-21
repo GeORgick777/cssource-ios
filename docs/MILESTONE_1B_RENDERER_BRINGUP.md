@@ -3,7 +3,11 @@
 Дата проверки checkout/upstream: **2026-12-19** (срез: remote commit
 `b502f752…`; жизненный цикл после `LauncherMain()` проверен прогоном в
 Simulator --- run `50409997806`, раздел о нём ниже).
-Общий статус: **IN PROGRESS — Renderer Link Gate (M1B-B) пройден для обоих
+Роль: живой отчёт; словарь статусов — `docs/REPORT_FORMAT.md`. Позднейший срез — remote
+commit `b10aa71e0b0d…`: dispatch `50433050222` (`simulator=true`, 2026-12-19, success) повторил
+оба старта; порядок стадий и событий консоли VERIFIED стадией `order` gate'а
+(`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`, раздел 7.3).
+Общий статус: **PARTIAL — Renderer Link Gate (M1B-B) пройден для обоих
 target'ов, `hl2` и `cstrike`; Simulator Runtime Gate (M1B-C) --- PARTIAL: gate
 `check_simulator_runtime.py` пройден в run `50378640944` для launcher-этапа
 (SDL window, EGL context, ANGLE из bundle, present) и в run `50409997806` для
@@ -70,6 +74,12 @@ ToGLES здесь не native D3D9: его `IDirect3D9`/`IDirect3DDevice9`-shape
 таким доказательством.
 
 ## Совместимость и происхождение зависимостей
+
+Примечание (2026-12-19): столбец «Статус этого checkout» описывает checkout на дату
+составления таблицы. Позднейший прогон `50409997806` добавил для Simulator: `Init()` Material
+System, `materials->SetMode()` (`true`) и создание устройства ToGLES (`IDirect3DDevice9`,
+`GLMContext`) за ним; кадр Source по-прежнему не получен. Текущие статусы компонентов --- в
+`docs/DEPENDENCY_STATUS.md`.
 
 | Компонент | Источник/версия | Платформа и license evidence | Статус этого checkout |
 |---|---|---|---|
@@ -593,6 +603,8 @@ UIKit-внутренностей) — UNKNOWN; внешнее поведение
   (skipped=1), `bash -n` без ошибок. На тот момент и до overlay после commit
   `b502f752…` unit-тесты в CI не выполнялись; overlay добавляет Linux-job
   `.github/workflows/ios-phase3-unit-tests.yml` (в CI — NOT TESTED до push).
+  Выполнено 2026-12-19: run `50431097690` (push на `b10aa71e…`) — job `unit-tests`
+  success.
 
 Статус: реализовано, протестировано локально и проверено прогоном — **VERIFIED**
 в Simulator, run `50378640944` (следующий раздел): маркер `re-exec skipped on iOS`
@@ -730,7 +742,7 @@ clear/swap и `CEngineAPI::MainLoop()` не выполнялись), матер�
 | M1B-B dependency build/link | **VERIFIED для `hl2` и `cstrike`** | run `50276074837` (`hl2`): 2207/2207 задач, 47 целей слинкованы с `-Wl,-undefined,error`, 26 файлов установлены, bundle подписан и упакован в IPA; run `50280717009` (`cstrike`): 2275/2275 задач, те же 47 целей, 0 ошибок, 26 файлов, `game-SourceEngine-cstrike.ipa`. По ADR 0004 gate считается пройденным при линковке обоих target'ов |
 | M1B-C context/device/surface/present | **PARTIAL — launcher-этап и создание устройства VERIFIED в Simulator, кадр Source не получен** | iOS Simulator: run `50319061312` (commit `64bd169d…`) — kill при exec, подпись с entitlement `get-task-allow`; run `50354278638` (commit `7afeab08…`) — `boot 1/19`, процесс остановлен re-exec `main()`; run `50378640944` (commit `93891c6b…`) — gate PASSED: `boot 20/20`, `angle 34/34`, скрытое SDL-окно, EGL context и три `SDL_GL_SwapWindow` в `CSDLMgr::CreateHiddenGameWindow()`, ANGLE загружен из bundle (`GL_RENDERER` — ANGLE Metal Renderer). Это контекст launcher-этапа: старт остановлен на отсутствии `gameinfo.txt` до `InitSystems()` и `ModInit()`. Run `50409997806` (commit `b502f752…`, раздел выше) — два старта, каждый gate PASSED; в lifecycle-старте созданы игровое окно (`DIAG: CSDLMgr::CreateGameWindow(0x0) entered`) и устройство ToGLES за `materials->SetMode()`, вернувшим `true` (`IDirect3DDevice9::Create: BackBufWidth: 1311, BackBufHeight: 603`). Surface и present кадра Source не подтверждены. На физическом устройстве — BLOCKED (signing/provisioning недоступны) |
 | M1B-D Material System Source integration | **PARTIAL — VERIFIED в Simulator до заставки стартового экрана** | `EngineHost` регистрирует только CVar/filesystem. В run `50378640944` полный AppSystem graph (`CSourceAppSystemGroup`) создан в реальном процессе: `libmaterialsystem.dylib` и `libshaderapidx9.dylib` загружены, `SetShaderAPI()` вернул, `Connect()` систем выполнен (`AppSystem stage=CONNECTION complete`). В run `50409997806` (lifecycle-старт): `Init()` всех систем выполнен (`INITIALIZATION complete`), `ModInit()` дошёл до игрового окна, `materials->SetMode()` вернул `true` — устройство ToGLES создано, hardware config и стандартные render targets настроены по коду цепочки. Старт остановлен `Error()` в `SetupStartupGraphic()` на отсутствии Valve-контента. Не выполнялись: материалы из игровых данных, кадр, освобождение после `Main()` |
-| M1B-E First Source Render | **NOT VERIFIED** | нет Source render operations/present evidence |
+| M1B-E First Source Render | **BLOCKED** | нет Source render operations/present evidence; нужно: игровые данные пользователя (M2-G3, `docs/MILESTONE_2_ENGINE_LIFECYCLE.md`) |
 
 ## Матрица используемых Source interfaces
 
@@ -842,3 +854,19 @@ Render gate.
    backend/API/renderer подключать Source AppSystems к существующему EngineHost.
    Source first frame остаётся отдельным gate и потребует Source-owned render
    operations, present, unified logs, screenshot и clean relaunch.
+
+## Состояние на срез Milestone 2.1 (2026-12-19): путь ToGL+ANGLE и профиль D3D9METAL
+
+Этот отчёт описывает путь ToGL+ANGLE (`./waf configure --ios --togles --angle`, вариант A по
+`исторического задания M2.1–M3 (локальный архив)`). Он остаётся сборкой по умолчанию (`RENDERER=togles` в
+`scripts/ios/package-ipa.sh`) и единственным путём, проверенным в CI: линковка и упаковка —
+runs `50276074837`, `50280717009`; запуск в Simulator — runs `50378640944`, `50409997806`.
+Статусы gates выше в Milestone 2.1 не менялись.
+
+Milestone 2.1 выбрал целевой архитектурой Direct3D 9 → Metal через `libd3d9metal.a`
+(`kanapitsas/mtld3d`, Zlib) и подготовил профиль D3D9METAL дерева upstream
+(`ci/phase3-ios/patch_d3d9metal_profile.py`): `materialsystem/shaderapidx9` собирается как
+настоящий D3D9-путь — без `DX_TO_GL_ABSTRACTION`, ToGL и ANGLE. Профиль проверен только
+компиляцией на Linux-хосте без Apple SDK и unit-тестами; сборка для iOS, создание устройства
+Direct3D 9 и кадр — **NOT TESTED**. Устройство ToGLES из run `50409997806` к профилю отношения
+не имеет. Состояние профиля, его параметры и точные команды — `docs/M2_1_HANDOFF.md`; `docs/ADR/0008-device-d3d9metal.md`.

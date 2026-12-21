@@ -1,24 +1,8 @@
-# CS:S iOS --- AI-Driven Porting Project
+# CS:S iOS — дорожная карта проекта
 
-## Техническое задание, план разработки и рабочие инструкции для OpenCode и ChatGPT
+Срез 2026-12-21: [Milestone 1–3 завершены в объёме проверенного порта](docs/PROJECT_STATE.md). Проверенная база — 2.59.1 на физическом ARM64 iPhone. [Milestone 4](docs/MILESTONE_4_RESULTS.md) фиксирует состояние, документацию, CI и публикацию. За ним следуют **Beta-1 → Beta-2 → Release Candidate**. Beta-1 в рамках Milestone 4 не начинается.
 
-**Статус:** Phase 0 завершена; технический маршрут определён; интеграция CS:S
-заблокирована provenance/permission gate для game code\
-**Целевая платформа:** iPhone, ARM64 (первый тестовый аппарат --- iPhone
-14 Pro / A16)\
-**Цель MVP:** запустить настоящий Counter-Strike: Source на iOS и начать
-локальный матч с ботами, используя законно полученные игровые файлы,
-загружаемые отдельно от IPA.\
-**Принцип:** сначала доказать работоспособность движка; лаунчер и
-расширенные настройки развивать параллельно, но не подменять ими запуск
-игры.
-
-> Это план инженерной работы, а не гарантия, что порт удастся за один
-> день. Самые рискованные части --- юридически пригодная исходная
-> кодовая база, игровая логика CS:S, графический backend и платформенные
-> зависимости Source.
-
-------------------------------------------------------------------------
+Разделы ниже сохраняют технические требования исходного плана. Его внутренние `Phase` и `MVP milestone` — исторические контрольные точки, не новая нумерация основной дорожной карты. Текущие результаты и ограничения находятся в `docs/PROJECT_STATE.md`.
 
 # 0. Миссия проекта
 
@@ -171,6 +155,9 @@ Valve. Не включать в IPA чужие игровые ресурсы. П
     README указывает происхождение от утечки TF2 2018 года. Проверить
     реальный target, SDK, CI, графический backend и лицензионный статус.
     Не включать сомнительный код в продукт.
+-   Статус (2026-12-19): выбранный upstream, pin
+    `efda7d36c57215bcb0f1e676341e77c448b91a90`; сборка движка для iOS ARM64 из
+    него VERIFIED (runs `50276074837`, `50280717009`).
 
 ### E. TF2Classic Android Source Engine
 
@@ -205,6 +192,9 @@ Valve. Не включать в IPA чужие игровые ресурсы. П
     интеграция Source и iOS подтверждена.
 -   Не предполагать, что SDL автоматически портирует рендерер Source или
     устраняет platform-specific зависимости.
+-   Статус (2026-12-19): в сборке движка используется SDL 2.0.17 из pinned
+    `thirdparty` (`c5b901ecef515ea068fa8b8a19ca5cd5353905cb`); SDL-окно и EGL
+    context созданы в реальном процессе Simulator (run `50378640944`).
 
 ### H. CMake
 
@@ -430,6 +420,14 @@ cssource-ios/
 репозитории. Для upstream-кода использовать git submodule/subtree или
 зафиксированный fork только после проверки лицензии и происхождения.
 
+**Фактическая структура (2026-12-19)** отличается от этой схемы и описана в
+`README.md` (раздел «Структура репозитория»): исходники upstream в репозиторий не
+входят --- CI клонирует закреплённый commit, локально они находятся в исключённом
+из git `research/upstream/`; iOS-патчи upstream, их regression-тесты и gate
+Simulator --- в `ci/phase3-ios/`; UIKit-хост Phase 3 с проектом Xcode --- в
+`ios/CSSourceIOS/`. Каталоги `Launcher/`, `Bridge/`, `Config/`, `GameData/` и
+`Tests/` не созданы: launcher MVP --- NOT STARTED.
+
 ## 4.2 Связь Swift ↔ C++
 
 Предпочтительно узкий Objective-C++ bridge: - Swift вызывает публичные
@@ -462,6 +460,12 @@ typedef NS_ENUM(NSInteger, EngineState) {
 Не считать этот интерфейс готовым API движка: сначала выяснить, как
 конкретная кодовая база инициализируется и выполняет frame loop.
 
+Выяснено (`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`, разделы 2, 3 и 5): upstream
+запускает движок циклом `LauncherMain()`; `Bridge/EngineBridge.h/.mm` в
+репозитории нет; повторный вызов `LauncherMain()` в том же процессе (как работал
+бы `startWithGameDataPath:` после `stop`) --- UNKNOWN, и `EngineBridge` не должен
+предлагать его, пока он не проверен прогоном.
+
 ------------------------------------------------------------------------
 
 # 5. Game Data Manager
@@ -489,6 +493,12 @@ Application Support/
 Реальная структура зависит от версии CS:S и требований выбранного
 движка. Не предполагать, что все ресурсы находятся именно в
 перечисленных папках.
+
+Фактически движок открывает `hl2/gameinfo.txt` относительным `fopen()` из
+рабочего каталога процесса, а на iOS это `Documents` (каталог меняет
+`IOS_LaunchDialog()`), не `Application Support`; мод по умолчанию --- `hl2`
+(`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`, раздел 7.1; VERIFIED в Simulator run
+`50409997806`).
 
 ## 5.2 Импорт
 
@@ -614,6 +624,10 @@ Gate: - Есть хотя бы одна юридически допустима�
 для настоящего CS:S game runtime статус **BLOCKED** до получения разрешённой
 game-code базы или завершения независимой clean-room реализации.
 
+**Дополнение (2026-12-19):** технически game code `cstrike` из pinned upstream
+собран и слинкован (`libclient.dylib`, `libserver.dylib`; run `50280717009`,
+VERIFIED), его runtime --- NOT TESTED. Gate для продукта это не меняет.
+
 ## Phase 1 --- Clean macOS ARM64 toolchain proof
 
 Результат: - macOS runner; - Xcode build environment; - минимальный iOS
@@ -631,6 +645,11 @@ compiler/linker logs and artifact checksum are archived. Установка/за
 реальном устройстве подтверждены только отдельным device test and must not be
 claimed from a generic CI build.
 
+**Статус:** VERIFIED --- `docs/PHASE_1_RESULTS.md`, `docs/PHASE_1_2_RESULTS.md`,
+`docs/PHASE_2_RESULTS.md`; выбор backend ---
+`docs/ADR/0006-ios-renderer-backend.md`. Установка/запуск на реальном
+устройстве --- BLOCKED (signing/provisioning недоступны).
+
 ## Phase 2 --- Engine compile proof
 
 Результат: - минимальный движковый target; - список
@@ -639,6 +658,11 @@ claimed from a generic CI build.
 
 Gate: - Движок или минимальный легальный runtime компилируется и
 линкуется. - Никаких заглушек, выдаваемых за реальную поддержку.
+
+**Статус:** VERIFIED --- полный граф движка компилируется и линкуется: run
+`50276074837` (`hl2`, 2207/2207 задач waf) и run `50280717009` (`cstrike`,
+2275/2275), 47 целей с `-Wl,-undefined,error`
+(`docs/MILESTONE_1B_FINAL_RESULTS.md`, gate M1B-B).
 
 ## Phase 3 --- Runtime boot
 
@@ -649,6 +673,14 @@ Gate: - Движок или минимальный легальный runtime к
 Gate: - Реальный запуск на iPhone, подтверждённый логом и
 видео/скриншотом. - Успешная остановка и повторный запуск.
 
+**Статус:** PARTIAL. Bootstrap из двух AppSystem и две сессии в Simulator ---
+VERIFIED, runs `48989373764`, `50407562004`, `50431097660`
+(`docs/PHASE_3_RESULTS.md`). Для движка: в Simulator run `50409997806` старт
+доходит до `ModInit()` и процесс завершается сам, но `CEngineAPI::MainLoop()`,
+освобождение после `Main()`, повторный запуск и pause/resume --- NOT TESTED;
+физический iPhone --- BLOCKED (`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`,
+`docs/ADR/0007-ios-process-ends-with-the-launcher.md`).
+
 ## Phase 4 --- Rendering
 
 Результат: - первый кадр; - тестовая сцена; - загрузка материалов; - GPU
@@ -656,6 +688,13 @@ diagnostics.
 
 Gate: - Изображение выводится на физическом устройстве. - Установлен
 фактический graphics backend. - Измерены FPS и frame time.
+
+**Статус:** PARTIAL. VERIFIED в Simulator run `50409997806`: игровое окно и
+устройство ToGLES созданы за `materials->SetMode()`, вернувшим `true`. Кадр
+Source не получен; первый кадр зависит от M2-G3 --- BLOCKED без игровых данных
+пользователя (`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`, раздел 7.2;
+`docs/MILESTONE_1B_FINAL_RESULTS.md`). FPS и frame time не измерялись; физическое
+устройство --- BLOCKED.
 
 ## Phase 5 --- Game data
 
@@ -665,6 +704,9 @@ Gate: - Изображение выводится на физическом ус
 Gate: - Можно импортировать законный набор игровых файлов. - Проверка
 обнаруживает специально изменённый тестовый файл.
 
+**Статус (2026-12-19):** NOT STARTED --- импорта и manifest'а нет. Известно,
+куда движок смотрит: `Documents/hl2/gameinfo.txt` (раздел 5.1).
+
 ## Phase 6 --- CS:S content and map
 
 Результат: - движок распознаёт конфигурацию игры; - загружает игровые
@@ -673,12 +715,18 @@ CS:S.
 
 Gate: - Реальная карта CS:S отрисовывается, а не демонстрационная сцена.
 
+**Статус (2026-12-19):** NOT STARTED --- карта не загружалась. Game code
+`cstrike` из pinned upstream собран и слинкован (run `50280717009`), его runtime
+--- NOT TESTED.
+
 ## Phase 7 --- Gameplay
 
 Результат: - камера; - движение; - collision; - оружие; - звук; - HUD; -
 локальный сервер/игровой режим.
 
 Gate: - Игрок может перемещаться по карте и выполнять игровые действия.
+
+**Статус (2026-12-19):** NOT STARTED.
 
 ## Phase 8 --- Bots / first match
 
@@ -687,6 +735,8 @@ scoreboard или диагностический статус.
 
 Gate: - Реальный матч с ботами запущен на устройстве.
 
+**Статус (2026-12-19):** NOT STARTED.
+
 ## Phase 9 --- Launcher MVP
 
 Результат: - import; - verify; - graphics presets; - touch control
@@ -694,6 +744,10 @@ editor; - launch/stop; - crash/log viewer.
 
 Gate: - Пользователь может пройти путь от импорта данных до запуска игры
 без ручного редактирования конфигов.
+
+**Статус (2026-12-19):** NOT STARTED. Имена: `hl2_launcher` --- исполняемый
+файл launcher'а движка из upstream (есть в сборке); «лаунчер приложения» ---
+этот этап (нет). См. `docs/REPORT_FORMAT.md`.
 
 ## Phase 10 --- Optimization
 
@@ -708,6 +762,9 @@ Gate: - Пользователь может пройти путь от импо�
 
 Не оптимизировать до появления измеряемого рабочего gameplay.
 
+**Статус (2026-12-19):** NOT STARTED --- нет рабочего gameplay и измерений на
+устройстве.
+
 ------------------------------------------------------------------------
 
 # 8. CI/CD
@@ -716,6 +773,18 @@ Gate: - Пользователь может пройти путь от импо�
 legal metadata checks, build checks, если доступны. - `push` в основную
 ветку: macOS build. - ручной `workflow_dispatch`: device/archive build,
 если настроена подпись.
+
+Текущее состояние CI (срез 2026-12-19): в `.github/workflows/` шесть
+workflow --- `audit-validation.yml` (каждый push, Linux), `ios-arm64-build.yml`,
+`ios-phase2-link.yml`, `ios-phase3-bootstrap.yml` (два старта
+Simulator-приложения судит `ci/phase3-ios/check_phase3_sessions.py` --- 11
+упорядоченных маркеров в каждой сессии; VERIFIED в GitHub Actions run
+`50431097660`), `ios-milestone1b-renderer.yml` (сборка движка; job
+`simulator-runtime` с двумя стартами и gate `check_simulator_runtime.py` при
+`simulator=true`) и `ios-phase3-unit-tests.yml` (Linux-job без
+concurrency-группы, unit-тесты `ci/phase3-ios` через `run_unit_tests.py`;
+VERIFIED в GitHub Actions run `50431097690`). Стадия `order` Simulator gate --- VERIFIED: dispatch `50433050222` (оба профиля;
+`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`, раздел 7.3).
 
 Не добавлять сертификаты в git. Сначала добиться
 unsigned/simulator/device build в рамках поддерживаемого Xcode workflow,
@@ -737,6 +806,11 @@ xcodebuild \
 ```
 
 Не копировать команду буквально, пока не создан реальный project/scheme.
+Реальный проект Phase 3 --- `ios/CSSourceIOS.xcodeproj`, scheme `CSSourceIOS`;
+команды CI --- в `.github/workflows/ios-phase3-bootstrap.yml` (шаги `Build
+unsigned UIKit host application` и `Build unsigned simulator application`, с
+`CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO`). Проект launcher'а
+(`Launcher/CSSource.xcodeproj`) не создан.
 В CI публиковать: - build logs; - `.xcresult`; - app archive только если
 он корректно создан; - toolchain versions; - commit SHA; - artifact
 checksum.
@@ -784,9 +858,14 @@ checksum.
 ## 9.3 Работа с неопределённостью
 
 Каждое существенное утверждение помечать: - `VERIFIED` --- подтверждено
-сборкой, тестом или первичным источником; - `LIKELY` --- сильная
+сборкой, тестом или первичным источником (рядом называется доказательство: run,
+лог или `путь:строка` в pin'е); - `LIKELY` --- сильная
 гипотеза, но нет прямого доказательства; - `UNKNOWN` --- не проверено; -
-`BLOCKED` --- невозможно продолжить без внешнего условия.
+`BLOCKED` --- невозможно продолжить без внешнего условия (условие называется); -
+`NOT TESTED` --- реализовано, но ни один прогон этого не выполнял. Для критериев
+этапа: - `PARTIAL` --- часть критерия VERIFIED, остальное нет; - `NOT STARTED` ---
+работа не начиналась. Полный словарь и формат отчётов ---
+`docs/REPORT_FORMAT.md`.
 
 Не выдумывать: - результаты компиляции; - существующие файлы; - API; -
 параметры сборки; - commit SHA; - хеши; - версии; - поддержку
@@ -795,7 +874,9 @@ checksum.
 ## 9.4 Инструкции OpenCode
 
 1.  В начале сессии прочитать `AGENTS.md`, `PROJECT_PLAN.md`,
-    `ENGINE_RESEARCH.md`, `docs/ARCHITECTURE.md` и текущий git status.
+    `ENGINE_RESEARCH.md`, `docs/ARCHITECTURE.md`,
+    `docs/MILESTONE_2_ENGINE_LIFECYCLE.md`, `docs/MILESTONE_1B_FINAL_RESULTS.md`,
+    `docs/REPORT_FORMAT.md` и текущий git status.
 2.  Не переписывать существующие файлы без чтения их содержимого.
 3.  Перед крупной архитектурной сменой создать ADR в `docs/ADR/`.
 4.  Использовать небольшие коммиты с понятными сообщениями.
@@ -847,7 +928,8 @@ ChatGPT не должен: - повторять общие отказы вмес
 - Лог/артефакт:
 
 ### Статус
-- VERIFIED / LIKELY / UNKNOWN / BLOCKED
+- VERIFIED / LIKELY / UNKNOWN / BLOCKED / NOT TESTED / PARTIAL / NOT STARTED
+  (словарь и формат отчёта --- `docs/REPORT_FORMAT.md`)
 
 ### Блокеры
 - ...
@@ -894,23 +976,48 @@ done
 
 # 11. Метрики успеха
 
+Нумерация отчётов в `docs/` не совпадает с нумерацией этого раздела:
+«Milestone 1/1B» (`docs/MILESTONE_1_RESULTS.md`,
+`docs/MILESTONE_1B_FINAL_RESULTS.md`) --- backend рендерера до первого кадра;
+«Milestone 2» (`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`) --- жизненный цикл
+движка, часть «MVP milestone 2»; «Milestone 3» --- инициализация Source Renderer
+и первый кадр, начало «MVP milestone 3». Статус у пункта --- на срез 2026-12-19;
+`[x]` ставится только выполненному критерию. Milestone 4--6 --- NOT STARTED.
+
 ## MVP milestone 1 --- Native shell
 
--   [ ] iOS-приложение собирается.
--   [ ] Устанавливается на физический iPhone.
--   [ ] Логи доступны.
+-   [x] iOS-приложение собирается. --- VERIFIED: UIKit `.app` Phase 3 (run
+    `48989373764`), engine-only IPA для device и Simulator (`hl2` --- run
+    `50276074837`, `cstrike` --- run `50280717009`).
+-   [ ] Устанавливается на физический iPhone. --- BLOCKED:
+    signing/provisioning недоступны; device-бандл не запускался на физическом
+    устройстве.
+-   [x] Логи доступны. --- VERIFIED: `boot_diag.log`, `engine.log`, консоль и
+    crash reports собраны в Simulator runs `50378640944`, `50409997806`.
 
 ## MVP milestone 2 --- Engine boot
 
--   [ ] C++ runtime линкуется.
--   [ ] Engine lifecycle работает.
--   [ ] Frame loop выполняется.
+-   [x] C++ runtime линкуется. --- VERIFIED: 47 целей с
+    `-Wl,-undefined,error` (runs `50276074837`, `50280717009`).
+-   [ ] Engine lifecycle работает. --- PARTIAL: в Simulator run `50409997806`
+    старт проходит `LauncherMain()`, `InitSystems()`, `ModInit()` (игровое окно,
+    устройство ToGLES) и процесс завершается сам (exit-патч, `Error()`);
+    `CEngineAPI::MainLoop()` и освобождение после `Main()` --- NOT TESTED,
+    повторный запуск и pause/resume --- NOT TESTED, M2-G3/G4 --- BLOCKED без
+    игровых данных пользователя (`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`).
+-   [ ] Frame loop выполняется. --- NOT TESTED: `CEngineAPI::MainLoop()` не
+    выполнялся ни в одном прогоне (`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`).
 
 ## MVP milestone 3 --- Real rendering
 
--   [ ] Реальный renderer инициализируется.
--   [ ] Выводится кадр.
--   [ ] Измерен FPS/frame time.
+-   [ ] Реальный renderer инициализируется. --- PARTIAL: `Init()` Material
+    System и `materials->SetMode()` (`true`) VERIFIED в Simulator run
+    `50409997806`; старт остановлен `Error()` на отсутствии Valve-контента,
+    startup graphic не нарисована (`docs/MILESTONE_1B_FINAL_RESULTS.md`, gate
+    M1B-D).
+-   [ ] Выводится кадр. --- BLOCKED: зависит от M2-G3 (игровые данные
+    пользователя); кадр Source не получен.
+-   [ ] Измерен FPS/frame time. --- NOT STARTED.
 
 ## MVP milestone 4 --- CS:S content
 

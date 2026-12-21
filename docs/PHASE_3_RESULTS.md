@@ -1,7 +1,12 @@
 # Phase 3: Engine Core bootstrap boundary
 
-Дата начала: **2026-12-12**  
-Текущий статус: **VERIFIED (selected bootstrap boundary and Simulator smoke test)**
+Дата начала: **2026-12-12**
+
+Текущий статус: **VERIFIED (selected bootstrap boundary and Simulator smoke test)** —
+доказательства: run `48989373764` (source SHA `e7588ba3…`), повторён в run
+`50407562004` (push на `b502f752…`).
+Роль: отчёт о прогоне — фиксирует run `48989373764`; текущие статусы проекта — в
+`docs/MILESTONE_2_ENGINE_LIFECYCLE.md` и `docs/MILESTONE_1B_FINAL_RESULTS.md`.
 
 ## Цель
 
@@ -33,8 +38,15 @@ UIKit host -> Objective-C++ EngineHost -> CAppSystemGroup::Startup()
 | Phase 2 `tier0` | 14 | **VERIFIED** по Phase 2 evidence |
 | Phase 2 `vstdlib` | 3 | **VERIFIED** по Phase 2 evidence |
 
-Список не заменяет отсутствующие units заглушками. Renderer, audio, input,
-полный `engine/`, client/server и game modules остаются следующими gates.
+Список не заменяет отсутствующие units заглушками. На дату отчёта renderer,
+audio, input, полный `engine/`, client/server и game modules оставались
+следующими gates. К 2026-12-19 полный `engine/`, `materialsystem`,
+`shaderapidx9`, ToGLES (`togl`), `inputsystem`, `studiorender`, `vphysics`,
+`soundemittersystem`, `datacache`, client и server (`hl2`, `cstrike`) собраны и
+слинкованы — VERIFIED (runs `50276074837`, `50280717009`), граф AppSystem движка
+загружен в реальном процессе Simulator (run `50378640944`); в статическую границу
+Phase 3 они по-прежнему не входят, их runtime-статусы — в
+`docs/MILESTONE_1B_FINAL_RESULTS.md`.
 
 ## Реальный lifecycle boundary
 
@@ -74,6 +86,13 @@ shutdown при `applicationWillResignActive:`. Для повторяемого 
 после успешного bootstrap; Simulator gate устанавливает, запускает, штатно
 останавливает и повторно запускает приложение.
 
+С commit `0f2b9a9c…` обе сессии судит `ci/phase3-ios/check_phase3_sessions.py`:
+две сессии, в каждой 11 маркеров цепочки по порядку за одним процессом. В GitHub
+Actions — VERIFIED: run `50431097660` (push на `b10aa71e…`, job `155609630460`,
+шаг `Run UIKit and Source bootstrap in iOS Simulator`, success, 2026-12-19
+02:36:37–02:44:02 UTC); вызов gate безусловен и идёт под `set -euxo pipefail`,
+отчёт `session-gate.json` из этой сети не читался.
+
 ## CI evidence gates
 
 `.github/workflows/ios-phase3-bootstrap.yml` разделяет следующие проверки:
@@ -87,6 +106,10 @@ shutdown при `applicationWillResignActive:`. Для повторяемого 
 5. `SIMULATOR RUNTIME VERIFIED` — **VERIFIED**, run `48989373764`;
 6. `PHYSICAL DEVICE VERIFIED` — **BLOCKED**, поскольку signing/provisioning и
    подключённый iPhone не доступны в текущей среде.
+7. `UNIT TESTS VERIFIED` — unit-тесты `ci/phase3-ios` выполняются отдельным
+   Linux-job `.github/workflows/ios-phase3-unit-tests.yml` (`run_unit_tests.py`,
+   без concurrency-группы): 282 теста, 0 skipped; в GitHub Actions run
+   `50431097690` (job `155604503207`) — success.
 
 ### Зафиксированное remote evidence
 
@@ -110,6 +133,10 @@ shutdown при `applicationWillResignActive:`. Для повторяемого 
   `SOURCE_APPSYSTEM_CREATE_OK`, `SOURCE_SYSTEMS_CONNECTED`, `SOURCE_PREINIT_OK`,
   `SOURCE_INITSYSTEMS_OK`, `SOURCE_BOOTSTRAP_COMPLETE`,
   `SOURCE_SHUTDOWN_COMPLETE`.
+- Это девять маркеров прежнего gate (наличие, без порядка). Нынешний gate
+  требует 11 маркеров в каждой из двух сессий по порядку — добавлены
+  `SOURCE_BOOTSTRAP_HOST_RETURNED_OK` и `SOURCE_SHUTDOWN_HOST_RETURNED`
+  (`ci/phase3-ios/check_phase3_sessions.py`).
 - Это подтверждает только выбранную статически связанную AppSystem/filesystem
   boundary и UIKit Simulator lifecycle; полный `engine/`, renderer, game modules,
   карта и gameplay остаются вне результата.
@@ -118,8 +145,21 @@ shutdown при `applicationWillResignActive:`. Для повторяемого 
 
 - `tier2/tier2.cpp` архивируется как реальный upstream unit, но не force-load’ится
   в bootstrap probe: это агрегатор material/input/network interfaces.
-- `engine/` пока не компилируется целиком: upstream manifest требует
+- На дату отчёта `engine/` не компилировался целиком: upstream manifest требует
   materialsystem, inputsystem, studiorender, vphysics, sound и другие компоненты.
+  К 2026-12-19 `engine/` целиком компилируется и слинкован в `libengine.dylib`
+  вместе с ними — VERIFIED (runs `50276074837`, `50280717009`;
+  `docs/MILESTONE_1B_FINAL_RESULTS.md`); в bootstrap probe Phase 3 эти units
+  по-прежнему не входят.
 - GameData не включается в Git, IPA или CI artifact как игровой контент.
 - UIKit app target пока unsigned. Simulator runtime проверен; запуск на
   физическом iPhone не заявляется.
+- Граница Phase 3 — не lifecycle движка: `Main()` у `EngineHost` пустой,
+  `eng->Frame()` не вызывается; модель `applicationWillResignActive:` →
+  `CSSEngineHostStop()` для приложения движка непригодна, его lifecycle идёт через
+  SDL; освобождение после `Main()` и pause/resume движка — NOT TESTED
+  (`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`, разделы 3 и 6).
+- Хост Phase 3 оставляет процесс живым по замыслу; приложение движка устроено
+  иначе — процесс завершается вместе с launcher'ом
+  (`docs/ADR/0007-ios-process-ends-with-the-launcher.md`, VERIFIED в Simulator
+  run `50409997806`).

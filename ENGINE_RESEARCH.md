@@ -3,6 +3,10 @@
 Audit date: **2026-12-12**
 Host: Windows 11 x64
 Research checkouts: `research/upstream/` (ignored; not product dependencies)
+Role: audit record of **2026-12-12**; it is not rewritten under later results. The current
+state of the project is in `README.md`, `docs/MILESTONE_2_ENGINE_LIFECYCLE.md` and
+`docs/MILESTONE_1B_FINAL_RESULTS.md`; the format of the reports is
+`docs/REPORT_FORMAT.md`.
 
 ## Executive result
 

@@ -1,19 +1,42 @@
-# iOS build instructions
+# Сборка CS:S для iPhone
+
+Текущий профиль: `GAME=cstrike RENDERER=d3d9metal`, iPhoneOS ARM64, минимальная версия iOS 16.0. [Проверенная база 2.59.1](MILESTONE_3_RESULTS.md). CI использует `macos-15` и загружает дерево проекта по `GITHUB_SHA`.
+
+В GitHub Actions запусти **iOS Milestone 1B renderer dependency and engine build** с `game=cstrike`, `d3d9metal=true`, `simulator=false`. Прогон публикует диагностику. В частном репозитории `upload_device_ipa=true` сохраняет IPA только при установленном праве на распространение. В публичном репозитории этот параметр не публикует IPA.
+
+Локально на macOS с Xcode и Rust, из корня проекта:
+
+```sh
+git clone --no-checkout https://github.com/IHateNumber3/source-engine-ios-render-build.git ../cstrike-engine
+git -C ../cstrike-engine checkout --detach efda7d36c57215bcb0f1e676341e77c448b91a90
+git -C ../cstrike-engine submodule update --init --depth 1
+git clone --no-checkout https://github.com/kanapitsas/mtld3d.git ../cstrike-mtld3d
+git -C ../cstrike-mtld3d checkout --detach 101f37d3d45c760e95e20176f758b9d309c23885
+rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+mkdir -p build
+CSSOURCE_BUILD_VERSION=2.59.2 bash ci/phase3-ios/build_cstrike_device.sh ../cstrike-engine ../cstrike-mtld3d "$PWD/build/device-$(date +%s)"
+```
+
+Скрипт применяет патчи к отдельному рабочему дереву, проверяет зависимости, подпись и метаданные и выдаёт IPA и контрольную сумму. Сборка ad-hoc требует подходящих provisioning и подписи для установки на iPhone. Для обновления сохрани Bundle ID `com.v0idx9.sourceengine.cstrike` и идентичность подписи. Игровые данные размещаются отдельно в `Documents`; не переноси туда dylib. Сначала проверь меню, затем локальную карту и отдельно `test_hardware`.
+
+Для тестов Python 3.13 установи PyYAML (`python -m pip install pyyaml==6.0.3`), укажи `CSSOURCE_UPSTREAM` на закреплённое дерево с `thirdparty` и запусти `python ci/phase3-ios/run_unit_tests.py`. ToGL+ANGLE остаётся вариантом упаковки upstream по умолчанию. Разделы ниже записывают ранний путь сборки и проверки Simulator.
 
 ## Git commit message encoding
 
 Run `python Scripts/validate_commit_messages.py` to inspect the raw UTF-8
-messages in every commit reachable from local refs. The CI checkout fetches full
-history before running this check. It rejects invalid UTF-8 and runs of three or
-more `?` replacement characters; ordinary question-mark punctuation remains
-valid. Use a UTF-8-aware Git client/terminal when creating messages, for example
+messages in every commit reachable from local refs. The CI checkout is the
+source archive of `GITHUB_SHA` without Git history; there the validator reads
+the message of that one commit through the Git Database API. It rejects invalid
+UTF-8 and runs of three or more `?` replacement characters; ordinary
+question-mark punctuation remains valid. Use a UTF-8-aware Git client/terminal
+when creating messages, for example
 `git -c i18n.commitEncoding=UTF-8 commit -F <UTF-8-file>`; avoid passing
 non-ASCII text through a shell pipeline whose active code page is not UTF-8.
 
 The previously published damaged messages and their recovery are recorded in
 `docs/COMMIT_MESSAGE_UTF8_RECOVERY.md`.
 
-## Milestone 1B renderer audit
+## История: аудит рендерера Milestone 1B
 
 The exact-pinned source audit can be run without Apple tools:
 
@@ -56,10 +79,23 @@ gh run list --repo GeORgick777/cssource-ios --workflow ios-milestone1b-renderer.
 gh run view RUN_ID --repo GeORgick777/cssource-ios --log > run-RUN_ID.log
 ```
 
+На этапе Milestone 1B workflow принимал два input'а: `game` (`hl2` по умолчанию, `cstrike`) и
+`simulator` (boolean, по умолчанию `false`). С `simulator=true` после device-сборки
+добавляется второй macOS job `simulator-runtime`: движок собирается для Simulator
+и запускается дважды — без игрового контента и с `hl2/gameinfo.txt` проекта в
+`Documents`; каждый старт судит `ci/phase3-ios/check_simulator_runtime.py`, это
+около 40 минут. Evidence job'а (логи, gate-отчёты, Simulator IPA в `ipa/`)
+загружается как artifact `ios-milestone1b-simulator-<sha>` (каталог
+`build/phase3/sim`):
+
+```bash
+gh workflow run ios-milestone1b-renderer.yml --repo GeORgick777/cssource-ios --ref main -f game=hl2 -f simulator=true
+```
+
 Renderer и Phase 3 workflows используют общую concurrency group `ios-macos-build`
 (выполняемый run не отменяется, ждёт не более одного нового run, новый run заменяет
-ожидающий), поэтому ручной запуск допустим только когда ни один run не выполняется
-и не ждёт. Сборка идёт с
+ожидающий), поэтому пока в группе ждёт run, новый запуск лишний: он заменит
+ожидающий. Сборка идёт с
 `./waf build --keep` (`ci/phase3-ios/patch_waf_continue_on_error.py`): один run
 сообщает все независимые compile/link ошибки и при наличии любой из них
 завершается с ошибкой.
@@ -73,8 +109,11 @@ Artifact `ios-milestone1b-renderer-<sha>` содержит `build/phase3`: ло�
 `hl2_launcher`, dylib и framework binaries), `reports/engine-mach-o.txt`
 (`lipo -archs`, `vtool -show-build`, `otool -L`, `otool -l`, `nm -u` для каждого
 binary из списка), `reports/engine-SHA256SUMS.txt`; engine-only IPA движка без
-игрового контента копируется в `ipa/game-SourceEngine-<game>.ipa` (upstream
-`ios-build.yml` публикует такой же engine-only IPA). Шаг `Upload` не менялся.
+игрового контента копируется в `ipa/game-SourceEngine-<game>.ipa` (имя задаёт
+upstream `package-ipa.sh`: `game-$BUNDLE_NAME-$GAME.ipa`; ручной workflow upstream
+`ios-build.yml` с input'ами `game` = `portal`/`portal2` и `bundle_id` упаковывает
+движок тем же скриптом в artifact `game-<game>-unsigned-ipa`, тоже без игрового
+контента). Шаг `Upload` не менялся.
 Runs `50276074837` (`hl2`) и `50280717009` (`cstrike`) выполнялись до этого
 расширения: их artifacts (29 163 263 и 29 978 549 байтов) не содержат
 engine-dylib и IPA, доказательство их сборки — полный лог соответствующего
@@ -130,7 +169,7 @@ xcrun --sdk iphoneos clang++ \
   -DPOSIX=1 -D_POSIX=1 -DPLATFORM_POSIX=1 -DGNUC \
   -DNO_HOOK_MALLOC -DNO_MEMOVERRIDE_NEW_DELETE -DNO_MALLOC_OVERRIDE \
   -DREMEMBER_ALLOC_SIZE_FOR_VALGRIND=1 \
-  -DTIER1_STATIC_LIB=1 -DNDEBUG \
+  -DTIER1_STATIC_LIB=1 -DSTATIC_TIER0=1 -DNDEBUG \
   -I<upstream>/public -I<upstream>/public/tier0 \
   -I<upstream>/public/tier1 -I<upstream>/common \
   -I<upstream>/tier1 -I<upstream>/tier0 \
@@ -144,7 +183,10 @@ The resulting archive is `libsource-tier1-ios-arm64.a`; the corresponding
 
 ## Artifact checks
 
-The workflow runs:
+The first Phase 1 proof checked one compiled unit and its archive
+(`libsource-tier1-checksum.a`). The current `.github/workflows/ios-arm64-build.yml`
+applies the same checks to `libsource-tier1-ios-arm64.a` and to every compiled
+object:
 
 ```bash
 file checksum_crc.o
@@ -212,10 +254,17 @@ Simulator, observed the complete Source lifecycle markers, and repeated a clean
 shutdown and launch. Artifact ID: `16622554600`. SHA-256 values and detailed
 scope are recorded in `docs/PHASE_3_RESULTS.md`.
 
+Since commit `0f2b9a9c…` both Simulator sessions are judged by
+`ci/phase3-ios/check_phase3_sessions.py`: two sessions behind one process each,
+with the eleven markers of the lifecycle chain in order in every session.
+
 This verifies the selected AppSystem/filesystem bootstrap and UIKit Simulator
-lifecycle only. It does not verify physical-device installation, full `engine/`,
-renderer, audio, CS:S game modules, map loading or gameplay. Physical-device
-runtime remains blocked on signing/provisioning and device access.
+lifecycle only. It does not verify physical-device installation, the full
+`engine/` runtime, renderer, audio, CS:S game modules, map loading or gameplay.
+The full engine graph is built by `.github/workflows/ios-milestone1b-renderer.yml`
+(`docs/MILESTONE_1B_FINAL_RESULTS.md`); the lifecycle of the engine behind
+`LauncherMain()` is audited in `docs/MILESTONE_2_ENGINE_LIFECYCLE.md`.
+Этот результат Phase 3 относится к Simulator. Текущие аппаратные результаты и блокеры указаны в [состоянии проекта](./PROJECT_STATE.md).
 
 ## Signing boundaries
 
@@ -224,4 +273,5 @@ require an Apple Developer account. Creating and installing a signed iOS app on
 an iPhone 14 Pro requires an Apple signing identity, provisioning profile and a
 device registration/Developer Mode setup appropriate to the selected workflow.
 No device installation or launch is claimed until those operations produce
-device logs.
+device logs. Status: BLOCKED — no signing identity or provisioning profile is
+available, and the device bundle has never run on a physical device.

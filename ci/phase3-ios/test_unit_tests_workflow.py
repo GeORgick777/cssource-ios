@@ -44,8 +44,9 @@ CHECKOUT_STEP = "Check out project"
 PYTHON_STEP = "Set up Python"
 PYYAML_STEP = "Install the YAML parser the workflow tests read the workflows with"
 FETCH_STEP = "Fetch the pinned upstream and thirdparty sources the tests read"
+FETCH_METAL_STEP = "Fetch pinned mtld3d sources for patch tests"
 TESTS_STEP = "Run the unit tests of ci/phase3-ios"
-STEPS = (CHECKOUT_STEP, PYTHON_STEP, PYYAML_STEP, FETCH_STEP, TESTS_STEP)
+STEPS = (CHECKOUT_STEP, PYTHON_STEP, PYYAML_STEP, FETCH_STEP, FETCH_METAL_STEP, TESTS_STEP)
 # A push that changes the workflow or anything in the directory of the tests runs them.
 OWN_PATHS = (".github/workflows/ios-phase3-unit-tests.yml", "ci/phase3-ios/**")
 # The files the tests read outside their directory: the renderer workflow, whose text
@@ -174,6 +175,12 @@ class UnitTestWorkflowTest(unittest.TestCase):
         run = self.steps[FETCH_STEP]["run"]
         self.assertIn('upstream="$GITHUB_WORKSPACE/build/source-engine-ios-render-build"\n', run)
         self.assertIn('echo "CSSOURCE_UPSTREAM=$upstream" >> "$GITHUB_ENV"\n', run)
+        from patch_d3d9metal_profile import MTLD3D_COMMIT
+
+        metal = self.steps[FETCH_METAL_STEP]["run"]
+        self.assertIn(f"pin={MTLD3D_COMMIT}\n", metal)
+        self.assertIn('research/upstream/kanapitsas-mtld3d-native"\n', metal)
+        self.assertIn('test "$(git -C "$mtld3d" rev-parse HEAD)" = "$pin"\n', metal)
 
     def test_the_tests_run_through_the_runner_without_arguments(self) -> None:
         step = self.steps[TESTS_STEP]

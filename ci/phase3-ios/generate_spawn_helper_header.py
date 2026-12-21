@@ -22,7 +22,7 @@ def main() -> int:
     lines = [", ".join(values[index:index + 16]) for index in range(0, len(values), 16)]
     body = "static unsigned char g_Script_spawn_helper[] = {\n    " + ",\n    ".join(lines) + "\n};\n"
     target.write_text(body, encoding="ascii", newline="\n")
-    print(f"Generated {target.relative_to(root)} from pinned {source.relative_to(root)}.")
+    print(f"Generated {target.relative_to(root).as_posix()} from pinned {source.relative_to(root).as_posix()}.")
     return 0
 
 

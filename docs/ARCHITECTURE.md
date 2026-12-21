@@ -26,9 +26,21 @@ reference. Ни один из них пока не является подтве
 └─────────────────────────────────────────────────────────────┘
 ```
 
-Это целевая архитектура, а не заявление о готовой поддержке runtime.
+Это целевая архитектура, а не заявление о готовой поддержке runtime. Текущее
+состояние проекта — в `docs/MILESTONE_2_ENGINE_LIFECYCLE.md` (жизненный цикл
+движка) и `docs/MILESTONE_1B_FINAL_RESULTS.md` (статусы gates M1B); словарь
+статусов — в `docs/REPORT_FORMAT.md`.
 
 ## Legal source boundary
+
+С 2026-12-19 действует политика использования open-source источников владельца проекта
+(`AGENTS.md`; `docs/LEGAL_AND_LICENSES.md`, раздел 1): исследование источников не
+ограничивается, лицензия — условие использования, а не запрет; код деревьев, произведённых
+от `nillerusr/source-engine`, не переносится в распространяемую часть без подтверждённого
+правового основания (раздел 6 политики). Формулировки «rejected; no code or patches may be
+copied» (раздел «Alternatives recorded») и «must not be incorporated» аудита Phase 0 заменены
+этой политикой; реестр внешних компонентов и фактические условия распространения — разделы
+4–6 `docs/LEGAL_AND_LICENSES.md`.
 
 `Engine/Upstream` может содержать только проверенный разрешённый upstream,
 управляемый pinned submodule/fork. Исследованные leak-derived forks не входят
@@ -116,7 +128,8 @@ The selected boundary has passed ARM64 compile/archive/link and unsigned iOS app
 builds, plus a two-session iOS Simulator lifecycle smoke test with successful
 Source AppSystem startup and controlled shutdown (run `48989373764`). This is
 runtime evidence for the bootstrap boundary, not for the full engine, renderer,
-CS:S game modules or gameplay; physical-device execution remains unverified.
+CS:S game modules or gameplay; physical-device execution is BLOCKED (no signing
+identity or provisioning profile is available).
 
 Phase 2 verified the first selected edge with real artifacts: 48 Tier1 objects,
 14 POSIX/iOS Tier0 objects and 3 vstdlib objects link into an ARM64 iOS Mach-O
@@ -124,6 +137,13 @@ probe. The probe is intentionally narrower than the full runtime: `engine/`,
 tier2/tier3, filesystem, renderer, audio, UIKit lifecycle and GameData remain
 separate gates. The verified boundary is documented in
 `docs/PHASE_2_RESULTS.md` and run `48978700981`.
+
+Since then the full engine graph of the pinned upstream — `engine/`,
+tier2/tier3, filesystem, the graphics AppSystems and the `hl2`/`cstrike` client
+and server libraries — is compiled and linked for iOS ARM64 with
+`-Wl,-undefined,error`: VERIFIED (runs `50276074837`, `50280717009`;
+`docs/MILESTONE_1B_FINAL_RESULTS.md`). Audio runtime, the UIKit lifecycle of the
+engine application and GameData remain separate gates.
 
 The Phase 1.2 driver intentionally remains direct Apple Clang orchestration. The
 selected upstream build system is Waf, and the immediate goal is an exact,
@@ -142,13 +162,18 @@ is suspended.
 
 ADR `docs/ADR/0006-ios-renderer-backend.md` selects the pinned upstream
 `shaderapidx9` + `DX_TO_GL_ABSTRACTION` → ToGLES path for investigation. Its
-D3D9-shaped device methods remain active and need exact iOS compile/runtime
-proof. SDL2 is a separate dependency and optional ANGLE/EGL Metal window path
-has not been verified; the source audit checkout has the exact pinned
-`thirdparty` submodule, while graphics builds remain unverified. Source evidence,
-dependency provenance and separate M1B gates are in
-`docs/MILESTONE_1B_RENDERER_BRINGUP.md`. A renderer flag or
-source `#ifdef IOS` is not a support claim.
+D3D9-shaped device methods remain active. The full graphics graph is compiled
+and linked for iOS ARM64 — VERIFIED (runs `50276074837`, `50280717009`). In the
+Simulator — VERIFIED: SDL window, EGL context and ANGLE frameworks loaded from
+the bundle (run `50378640944`); the game window and the ToGLES device created
+behind `materials->SetMode()` (run `50409997806`). That start is then stopped by
+`Error()` in `SetupStartupGraphic()` on missing Valve content; no Source frame
+has been rendered. On a physical device the path is BLOCKED (no
+signing/provisioning), and ANGLE is not accepted as the deployable backend. The
+source audit checkout has the exact pinned `thirdparty` submodule. Source
+evidence, dependency provenance and separate M1B gates are in
+`docs/MILESTONE_1B_RENDERER_BRINGUP.md`. A renderer flag or source `#ifdef IOS`
+is not a support claim.
 
 ### Audio
 
@@ -180,10 +205,19 @@ must be present at build/sign time. Game content remains external user data.
 
 Before adding CS:S code, the project needs:
 
-- a macOS CI build of a minimal permitted runtime for `arm64`;
-- a verified unsigned/device build artifact;
-- actual device install/launch evidence from a supplied signing environment;
-- a written decision for the missing CS:S game-code component.
+- a macOS CI build of a minimal permitted runtime for `arm64` — done, VERIFIED:
+  47 targets with `-Wl,-undefined,error` (runs `50276074837`, `50280717009`);
+- a verified unsigned/device build artifact — the engine-only IPA is built in the
+  same runs and uploaded by later ones as `ipa/game-SourceEngine-<game>.ipa`; it
+  has never been installed on a device;
+- actual device install/launch evidence from a supplied signing environment —
+  BLOCKED;
+- a written decision for the missing CS:S game-code component — open, it is a
+  decision of the project owner.
+
+Technical note: the `cstrike` game code of the pinned upstream is compiled and
+linked in CI (run `50280717009`) as a build experiment; this does not change the
+product boundary above.
 
 The three public `cstrike_sdk2013` URLs are currently an audit reference only:
 they resolve to one revision and their added game-code provenance is UNKNOWN.
@@ -193,8 +227,12 @@ GameData; all executable code must be built into the signed application.
 ## Выбор engine и границы fallback
 
 - `source-engine-ios-render-build`: primary по близости к iOS ARM64 — содержит
-  `aarch64-apple-ios`, ANGLE/EGL/GLES-over-Metal, SDL и IPA scripts; последний
-  audited iOS workflow завершился failure.
+  `aarch64-apple-ios`, ANGLE/EGL/GLES-over-Metal, SDL и IPA scripts;
+  собственный audited iOS workflow upstream завершился failure (run
+  `46980152001`), но тот же pin
+  `efda7d36c57215bcb0f1e676341e77c448b91a90` собирается workflow проекта
+  `.github/workflows/ios-milestone1b-renderer.yml` — VERIFIED (runs
+  `50276074837`, `50280717009`).
 - `nillerusr/source-engine`: fallback по актуальности общей Source 1 базы и
   OpenGL/materialsystem work; Apple target не найден.
 - `tf2classic-source-engine`: reference по CMake, Android `arm64-v8a`, Linux

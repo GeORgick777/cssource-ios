@@ -2,6 +2,12 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-12
+- **Amended:** 2026-12-19 — the open-source usage policy of the owner of the project
+  (`docs/LEGAL_AND_LICENSES.md`, section 1) supersedes decision 3: research of any source
+  is not limited, a license is a condition of use and not a ban, and the code of the trees
+  derived from `nillerusr/source-engine` is not moved into the distributable part of the
+  product without a confirmed legal basis (policy, section 6). Decisions 4, 6 and 7 are
+  read together with the policy.
 - **Decision owners:** CS:S iOS project
 
 ## Context

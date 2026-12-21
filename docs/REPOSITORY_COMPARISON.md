@@ -5,6 +5,13 @@ Audit date: **2026-12-12**. The detailed source evidence is in
 URLs point to the same checked commit and are shown separately only to record
 the requested repositories.
 
+Примечание 2026-12-19: вердикты этой таблицы — вердикты аудита Phase 0. С 19 декабря
+2026 г. действует политика использования open-source источников владельца проекта
+(`docs/LEGAL_AND_LICENSES.md`): «reject» здесь означает «не переносится в распространяемую
+часть без подтверждённого правового основания» (раздел 6 политики); исследование и
+техническое сравнение источников не ограничиваются. Реестр внешних компонентов — разделы 4–6
+того же документа.
+
 | Repository / SHA | License and provenance | Engine / game code | Build and platform evidence | Renderer / input / audio / filesystem | CI evidence | Work and verdict |
 |---|---|---|---|---|---|---|
 | Valve Source SDK 2013 `80092f45d567dd680e798f1f9245e719f5fe2155` | Valve `SOURCE 1 SDK LICENSE`; official Valve SDK, **VERIFIED** | Source 1 engine/tier, HL2, HL2DM and TF2; no CS:S client/server/shared tree | VPC/Visual Studio 2022 and Linux Steam Runtime; no iOS or Apple ARM64 target | Desktop D3D/OpenGL-era renderer, Source filesystem/VGUI/Steam assumptions; no iOS adapter | No top-level engine workflow or iOS run | Very high porting effort; **use within license** |

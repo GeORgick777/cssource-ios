@@ -9,8 +9,17 @@
 критериям commit'а `b502f752…`. Этот документ публикуется следующим
 overlay-коммитом поверх `b502f752…`.
 
-Статус M2: **НЕ ЗАВЕРШЁН** --- M2-G3/G4 блокированы игровыми данными
-пользователя. Проверено в Simulator run `50409997806`:
+Дополнение (срез закрытия M2): remote commit
+`b10aa71e0b0dfa30e752fe43709a3887401fb46547d0b9c8dc67c7449ade9b93`. На нём
+push-run'ы Audit `50431097653`, unit tests `50431097690`, renderer `50431097648`
+и Phase 3 `50431097660` (все success) и dispatch `50433050222`
+(`simulator=true`, 2026-12-19 02:40:43 -- 03:16:18 UTC, success): job
+`simulator-runtime` (`155616772934`) сделал оба старта, и оба gate --- PASSED
+уже по критериям commit'а `b10aa71e…`, со стадией `order` (раздел 7.3).
+
+Статус M2: **PARTIAL** --- M2-G3/G4 BLOCKED без игровых данных пользователя,
+M2-G5 BLOCKED без signing/provisioning; главный цикл, повторный запуск и
+pause/resume --- NOT TESTED. Проверено в Simulator run `50409997806`:
 
 - content-free старт (без `gameinfo.txt`): процесс доходит до `LauncherMain()`,
   грузит граф AppSystem, внешняя группа проходит все семь стадий, внутренняя
@@ -24,12 +33,15 @@ overlay-коммитом поверх `b502f752…`.
   `Error()` на первом требовании Valve-контента (`Can't find background image
   …`), crash report'ов нет.
 
-Сделано после этого прогона и покрыто тестами локально, но в Simulator и в CI
-**NOT TESTED** до следующего push: стадия `order` Simulator gate (полная
-последовательность стадий и событий консоли; ожидания привязаны к исходникам
-pin'а), gate двух сессий Phase 3, unit-тесты в CI. Освобождение после `Main()`,
-повторный запуск внутри процесса и pause/resume подтверждены чтением исходников
-pinned upstream (`efda7d36c57215bcb0f1e676341e77c448b91a90`), а не выполнением.
+Сделано после прогона `50409997806` и проверено в GitHub Actions на commit'е
+`b10aa71e…`: стадия `order` Simulator gate (полная последовательность стадий и
+событий консоли; ожидания привязаны к исходникам pin'а) --- VERIFIED dispatch
+`50433050222`, оба профиля; gate двух сессий Phase 3 --- VERIFIED run
+`50431097660`; unit-тесты в CI --- VERIFIED run `50431097690` (282 теста на том
+commit'е). Освобождение после `Main()`, повторный запуск внутри процесса и
+pause/resume подтверждены чтением исходников pinned upstream
+(`efda7d36c57215bcb0f1e676341e77c448b91a90`), а не выполнением.
+Роль: живой отчёт; словарь статусов --- `docs/REPORT_FORMAT.md`.
 
 ## 1. Критерии и статус
 
@@ -37,12 +49,12 @@ pinned upstream (`efda7d36c57215bcb0f1e676341e77c448b91a90`), а не выпол
 |---|---|---|
 | C++ runtime линкуется | **VERIFIED** | все модули движка слинкованы без ошибок в run `50276074837` (`hl2`, 2207/2207 задач waf) и `50280717009` (`cstrike`, 2275/2275); 29 Mach-O в IPA; IPA собран для device и Simulator |
 | Реальный главный цикл, не заглушка | **NOT TESTED** | код цикла входит в IPA (`hl2_launcher`, `liblauncher.dylib`, `libengine.dylib`); в Simulator run `50409997806` (dispatch на `b502f752…`) lifecycle-старт прошёл `LauncherMain()` → `steamApplication.Run()` → `OnStartup()` обеих групп до `INITIALIZATION complete` → `Main()` → `CEngineAPI::Run()` → `RunListenServer()` → `ModInit()` и остановлен `Error()` в `SetupStartupGraphic()`; `CModAppSystemGroup::Run()` (нужны client/server DLL игры) и `CEngineAPI::MainLoop()` не выполнялись |
-| Порядок инициализации и освобождения | **PARTIAL** | порядок upstream не патчится (диагностические `Msg()` вызовов не меняют); для группы из двух AppSystem (`EngineHost`) VERIFIED в Simulator run `48989373764`; для графа движка VERIFIED в Simulator run `50409997806` по `engine.log` обоих стартов: content-free --- семь стадий внешней группы, `CREATION` → `CONNECTION` → `CONNECTION complete` → `PREINITIALIZATION` внутренней и один `SHUTDOWN` внешней; lifecycle --- семь и семь стадий, без `SHUTDOWN`; `InitSystems()` выполнен (`INITIALIZATION complete`). Полный порядок в консоли (стадии, `filesystem BaseDir:`, игровое окно, `Error()`) требует стадия `order` gate'а --- в CI NOT TESTED; освобождение после `Main()` --- NOT TESTED (нужны игровые библиотеки) |
+| Порядок инициализации и освобождения | **PARTIAL** | порядок upstream не патчится (диагностические `Msg()` вызовов не меняют); для группы из двух AppSystem (`EngineHost`) VERIFIED в Simulator run `48989373764`; для графа движка VERIFIED в Simulator run `50409997806` по `engine.log` обоих стартов: content-free --- семь стадий внешней группы, `CREATION` → `CONNECTION` → `CONNECTION complete` → `PREINITIALIZATION` внутренней и один `SHUTDOWN` внешней; lifecycle --- семь и семь стадий, без `SHUTDOWN`; `InitSystems()` выполнен (`INITIALIZATION complete`). Полный порядок в консоли (стадии, `filesystem BaseDir:`, игровое окно, `Error()`) --- VERIFIED стадией `order` gate'а: dispatch `50433050222`, оба профиля; освобождение после `Main()` --- NOT TESTED (нужны игровые библиотеки) |
 | Ошибки частичной инициализации | **PARTIAL** | разбор в разделе 4; оба пути наблюдены в Simulator run `50409997806`: нефатальный (content-free: процесс завершился сам, `LauncherMain() returned 0 after steamApplication.Run() returned -1`) и фатальный через `Error()` обработчика launcher'а (lifecycle: `Error() ends the process: Can't find background image …`; message box старт не держит); crash report'ов нет в обоих стартах. NOT TESTED: путь `Sys_Error()` движка (`_exit( 100 )`), освобождение после `Main()` |
 | Повторный запуск | **NOT TESTED** | разбор в разделе 5; на уровне процесса VERIFIED только для Phase 3 host (две сессии в одном Simulator: runs `48989373764` и `50407562004`) |
 | pause/resume | **NOT TESTED** | разбор в разделе 6 |
-| Regression-тесты | **VERIFIED** | 282 теста `ci/phase3-ios` проходят локально на Windows и на Linux (WSL), 0 skipped; в CI --- Linux-job `.github/workflows/ios-phase3-unit-tests.yml`, в GitHub Actions NOT TESTED до push |
-| CI без ложноположительных результатов | **PARTIAL** | Simulator gate судит по маркерам pinned кода и патчей, а не по коду завершения; этап `exit` обоих профилей VERIFIED в run `50409997806`; Phase 3 gate требует две упорядоченные сессии по 11 маркеров и стадия `order` Simulator gate требует полную цепочку консоли --- оба в CI NOT TESTED до push; `console_exit_status=0` в обоих стартах --- статус `simctl`, код завершения процесса нигде не зафиксирован |
+| Regression-тесты | **VERIFIED** | 282 теста `ci/phase3-ios` проходят локально на Windows и на Linux (WSL), 0 skipped; в CI --- Linux-job `.github/workflows/ios-phase3-unit-tests.yml`. В GitHub Actions VERIFIED run `50431097690` (push на `b10aa71e…`): job `unit-tests` success, 282 теста того дерева; текущее число тестов --- в `README.md` |
+| CI без ложноположительных результатов | **PARTIAL** | Simulator gate судит по маркерам pinned кода и патчей, а не по коду завершения; этап `exit` обоих профилей VERIFIED в run `50409997806`; Phase 3 gate требует две упорядоченные сессии по 11 маркеров и стадия `order` Simulator gate требует полную цепочку консоли. Выполнено: run `50431097660` (Phase 3 gate, 16 шагов success) и dispatch `50433050222` (стадия `order`, оба профиля). Остаток: `console_exit_status=0` в обоих стартах --- статус `simctl`, код завершения процесса нигде не зафиксирован |
 
 ## 2. Реальный lifecycle pinned upstream (VERIFIED по исходникам)
 
@@ -396,7 +408,7 @@ UIKit callback'и до `SDL_PollEvent` в реальном запуске. Вв�
 | Gate | Что подтверждает | Где | Статус |
 |---|---|---|---|
 | M2-G0 | процесс доходит до `LauncherMain()`; `Create()` грузит граф AppSystem, `SetShaderAPI` выполняется | Simulator, без контента | **VERIFIED** --- run `50378640944` (dispatch на `93891c6b…`): gate PASSED, `boot 20/20`, `angle 34/34`; повторён в обоих стартах run `50409997806` (dispatch на `b502f752…`): `boot 20/20`, `angle 34/34`, и с exit-патчем процесс больше не остаётся живым |
-| M2-G1 | `PreInit()` проходит с собственным минимальным `gameinfo.txt` (только search paths, без Valve-контента); `InitSystems()` выполняет `Init()` всех систем по порядку; `ModInit()` создаёт окно | Simulator, без Valve-контента | **VERIFIED в Simulator** run `50409997806`, lifecycle-старт: `gameinfo PASS  filesystem BaseDir: …/Documents` (fixture `ci/phase3-ios/fixtures/hl2/gameinfo.txt` --- авторский файл проекта, 816 байт, без AppID и игровых данных; аргументы `-gl_dump_strings -nomessagebox -nominidumps -profile`), в `engine.log` --- `INITIALIZATION complete` внутренней группы, в консоли --- `DIAG: CSDLMgr::CreateGameWindow(0x0) entered` и `IDirect3DDevice9::Create: BackBufWidth: 1311, BackBufHeight: 603`; `game->CreateGameWindow()` и `materials->SetMode()` вернули `true` (доказательство по коду pin'а --- раздел 7.2). Gate судил по критериям commit'а `b502f752…` (без стадии `order`); полный порядок стадий и событий в консоли требует стадия `order` --- в CI NOT TESTED |
+| M2-G1 | `PreInit()` проходит с собственным минимальным `gameinfo.txt` (только search paths, без Valve-контента); `InitSystems()` выполняет `Init()` всех систем по порядку; `ModInit()` создаёт окно | Simulator, без Valve-контента | **VERIFIED в Simulator** run `50409997806`, lifecycle-старт: `gameinfo PASS  filesystem BaseDir: …/Documents` (fixture `ci/phase3-ios/fixtures/hl2/gameinfo.txt` --- авторский файл проекта, 816 байт, без AppID и игровых данных; аргументы `-gl_dump_strings -nomessagebox -nominidumps -profile`), в `engine.log` --- `INITIALIZATION complete` внутренней группы, в консоли --- `DIAG: CSDLMgr::CreateGameWindow(0x0) entered` и `IDirect3DDevice9::Create: BackBufWidth: 1311, BackBufHeight: 603`; `game->CreateGameWindow()` и `materials->SetMode()` вернули `true` (доказательство по коду pin'а --- раздел 7.2). Gate судил по критериям commit'а `b502f752…` (без стадии `order`); полный порядок стадий и событий в консоли --- VERIFIED стадией `order` gate'а в dispatch `50433050222` (commit `b10aa71e…`, job `155616772934`): в lifecycle-старте 17 событий и строка устройства |
 | M2-G2 | отказ без `Error()` завершает процесс кодом `LauncherMain()`; отказ с `Error()` завершает процесс; crash report отсутствует в обоих случаях; стадии освобождения `OnShutdown()` идут в ожидаемом порядке | Simulator | **PARTIAL --- VERIFIED в Simulator** run `50409997806`: content-free --- `exit PASS the process ended by itself: LauncherMain() returned 0 after steamApplication.Run() returned -1`, fatal-маркеров нет; lifecycle --- `exit PASS the process ended by itself: Error() ends the process: Can't find background image '…'`; crash report'ов нет в обоих стартах (`stability PASS`). NOT TESTED: путь `Sys_Error()` движка (`_exit( 100 )`; в обоих стартах `Error()` обрабатывает launcher) и освобождение после `Main()` (нужны игровые библиотеки): внутренняя группа в `OnShutdown()` не входила ни в одном старте --- в content-free один `SHUTDOWN` внешней группы, в lifecycle ни одного |
 | M2-G3 | `MainLoop()` крутится; `_restart` проходит полный цикл освобождения и повторной инициализации в том же процессе (два входа в `Create()`); повторный запуск процесса даёт вторую полную сессию | Simulator + игровые библиотеки | BLOCKED: нужны игровые данные пользователя; в CI их нет |
 | M2-G4 | потеря фокуса и возврат: `CGame::AppActivate( false )` / `( true )` в логе, кадры остановились и возобновились, EGL context жив после возврата | Simulator | NOT STARTED, зависит от M2-G3 |
@@ -544,7 +556,7 @@ LIKELY --- первый запуск после установки на «про
 `Unbalanced calls to begin/end appearance transitions` после `stage=SHUTDOWN` в
 run `50378640944`.
 
-### 7.3. Стадия `order` gate (реализована, в CI NOT TESTED)
+### 7.3. Стадия `order` gate (реализована; в CI VERIFIED --- dispatch `50433050222`)
 
 По фактам run `50409997806` `check_simulator_runtime.py` получил в каждом
 профиле стадию `order`: консоль (`console.txt` --- stdout/stderr процесса,
@@ -581,6 +593,19 @@ run `50378640944`.
 Полное подтверждение порядка --- следующим dispatch'ем с `simulator=true` на
 commit'е с этой стадией.
 
+Подтверждено 2026-12-19: dispatch `50433050222` (commit `b10aa71e…`,
+`simulator=true`, run success) --- job `simulator-runtime` `155616772934`
+(macOS runner, 02:58:59 -- 03:16:18 UTC), 13 шагов success. Шаги `Evaluate the
+content-free Simulator runtime gate` и `Evaluate the lifecycle Simulator runtime
+gate` выполняют `check_simulator_runtime.py` под `set -o pipefail` без
+`continue-on-error`; скрипт выходит с 0, только когда прошли все стадии профиля.
+Значит, в обоих профилях `order` --- PASS: content-free --- 13 событий, lifecycle
+--- 17 событий и строка устройства. Тексты отчётов gate
+(`simulator-runtime-gate.json`, `simulator-lifecycle-gate.txt`) из этой сети не
+читались (хранилище логов GitHub Actions недоступно): факт установлен по коду
+завершения шагов. Артефакты run'а: `ios-milestone1b-simulator-b10aa71e…`
+(30 031 745 байт) и `ios-milestone1b-renderer-b10aa71e…` (48 662 371 байт).
+
 ## 8. Разрывы CI
 
 1. Phase 3 Simulator gate (`ios-phase3-bootstrap.yml`) искал девять маркеров в
@@ -588,11 +613,14 @@ commit'е с этой стадией.
    маркеров одного старта было достаточно. Закрыто в коде
    (`ci/phase3-ios/check_phase3_sessions.py`, 31 тест, fixture --- строки двух
    стартов run `50407562004`): две сессии, в каждой 11 маркеров по порядку за
-   одним процессом; exit 0/1/2. В GitHub Actions NOT TESTED до push.
+   одним процессом; exit 0/1/2. В GitHub Actions NOT TESTED до push. Выполнено:
+   run `50431097660` (push на `b10aa71e…`) --- шаг `Run UIKit and Source
+   bootstrap in iOS Simulator` success, gate вызывается в нём безусловно.
 2. Unit-тесты `ci/phase3-ios` в CI не запускались. Закрыто в коде
    (`.github/workflows/ios-phase3-unit-tests.yml`, `run_unit_tests.py`): Linux-job
    без concurrency-группы, 282 теста через runner (skip, ошибка или пустой
-   discovery --- провал). В GitHub Actions NOT TESTED до push.
+   discovery --- провал). В GitHub Actions NOT TESTED до push. Выполнено: run
+   `50431097690` (push на `b10aa71e…`) --- job `unit-tests` success.
 3. Код завершения движка нигде не фиксировался: единственный старт run
    `50378640944` завершал процесс скрипт. Закрыто и проверено прогоном
    `50409997806`: этап `exit` обоих профилей судит по маркерам `boot_diag.log`
@@ -605,10 +633,15 @@ commit'е с этой стадией.
    gate commit'а `b502f752…` перечислял стадии `AppSystem` в отчёте, но не
    требовал их порядка и не связывал с ними события между ними; закрыто в коде
    стадией `order` (раздел 7.3) --- в CI NOT TESTED до следующего dispatch.
+   Выполнено: dispatch `50433050222` --- стадия `order` PASS в обоих профилях
+   (раздел 7.3).
 5. Артефакт run `50409997806` (≈30 МБ) не скачан (`gh run download` --- сетевой
    таймаут `dial tcp …:443`): полные `console.txt` недоступны, известны хвосты
    по 60 строк и `engine.log`. Порядок первых 11 стадий выведен из кода и
-   подтверждён метками `engine.log`; реальную консоль судит стадия `order`.
+   подтверждён метками `engine.log`; реальную консоль судит стадия `order` ---
+   VERIFIED dispatch `50433050222` (раздел 7.3); артефакты этого run'а (30 031 745 и
+   48 662 371 байт) из этой сети не скачаны, полные `console.txt` по-прежнему не
+   читались.
 
 ## 9. План M2
 
@@ -624,16 +657,28 @@ commit'е с этой стадией.
    Valve-контента. M2-G1 --- VERIFIED в Simulator, M2-G2 --- PARTIAL.
 3. Выполнено в коде (282 теста локально, Windows и Linux; в CI NOT TESTED до
    push): стадия `order` Simulator gate с привязкой к исходникам pin'а; gate
-   двух сессий Phase 3; unit-тесты в CI.
+   двух сессий Phase 3; unit-тесты в CI. В CI выполнено: runs `50431097660`
+   (Phase 3), `50431097690` (unit tests), `50433050222` (dispatch, стадия
+   `order`).
 4. Опубликовать overlay одним обновлением `refs/heads/main`, дождаться push-run'ов
    (Audit, Phase 3, renderer, unit-tests) и при пустой группе `ios-macos-build`
    сделать dispatch с `simulator=true`: подтвердить стадию `order` на реальных
    консолях обоих стартов. По этим run'ам --- M2-кандидат и фиксация commit'а M2.
+   Выполнено: overlay №2 опубликован (tip `b10aa71e…`), его push-run'ы и
+   dispatch `50433050222` --- success.
 5. M2-G3/G4 --- после того, как появится способ запустить движок с игровыми
    библиотеками (данные пользователя). До этого пункт фиксируется как BLOCKED, а
    M2 --- как не завершённый; работы, не зависящие от него, продолжаются в M2.5
    и в части M3, доступной без игрового контента (инициализация Source Renderer
-   до первого требования контента уже выполняется в Simulator).
+   до первого требования контента уже выполняется в Simulator). Состояние на
+   2026-12-19: M2 закрыт как PARTIAL (пункт 6); сам пункт остаётся BLOCKED до
+   появления игровых данных.
+6. Закрытие M2 (2026-12-19): M2 закрыт со статусом PARTIAL --- commit «Close
+   Milestone 2 as partial with the order stage verified» overlay'а поверх
+   `b10aa71e…`; его SHA и run'ы публикации фиксируются в `README.md` следующим
+   docs-commit'ом. M2-G0 --- VERIFIED, M2-G1 --- VERIFIED в Simulator, M2-G2 ---
+   PARTIAL, M2-G3/G4 --- BLOCKED (игровые данные пользователя), M2-G5 ---
+   BLOCKED (signing/provisioning).
 
 ## 10. Источники
 
@@ -670,3 +715,20 @@ commit'е с этой стадией.
 `.github/workflows/ios-phase3-bootstrap.yml`,
 `.github/workflows/ios-phase3-unit-tests.yml`,
 `.github/workflows/ios-milestone1b-renderer.yml`, `docs/PHASE_3_RESULTS.md`.
+
+### iPhoneOS D3D9Metal: early launch checks
+
+`ci/phase3-ios/patch_ios_default_game.py` fixes the lifetime of `argv[0]`, returns a defined failure when arguments are absent and stops before `dlopen` if any argument allocation failed. It also closes the input settings stream. **VERIFIED**: five patch tests against the pin on Windows, including composition with the launcher re-exec and exit patches. **NOT TESTED**: signed device startup, shutdown and relaunch. See [project state](./PROJECT_STATE.md).
+
+### Device run 50526090888: client load boundary
+
+The device log at 02:23:19 advances through content pre-initialization and
+`INITIALIZATION complete`. The persistent trace records
+`CSSOURCE_GAME_MODULE before dlopen .../SourceEngine.app/libclient.dylib`.
+It records neither the success nor the returned-error branch. The new build was
+therefore installed and reached the load of the bundled client; there is no
+observed return from that call. The current evidence cannot distinguish dyld,
+a client initializer, or an external termination during loading. The client
+Mach-O has a 0x740-byte `__init_offsets` section (464 four-byte entries), so the
+section alone does not identify a failing initializer. No first frame or
+successful client factory call is confirmed by these logs.
