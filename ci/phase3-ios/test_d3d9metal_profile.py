@@ -159,7 +159,7 @@ chmod +x "@WORK@"/bin/* 2>/dev/null || true
 export FAKE_MAKE_LOG="@AREA@/make.log"
 export FAKE_HEAD="@HEAD@" FAKE_DIRTY="@DIRTY@" FAKE_TARGET_INSTALLED="@TARGET@" FAKE_MAKE_PRODUCES="@PRODUCES@" FAKE_UNAME="@UNAME@"
 export PROD="@PROD@"
-"@SCRIPT@" @ARGS@
+bash "@SCRIPT@" @ARGS@
 """
 
 COMPOSITION = HERE / "check_d3d9metal_composition.py"
