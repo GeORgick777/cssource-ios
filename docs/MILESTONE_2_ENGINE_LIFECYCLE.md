@@ -179,7 +179,7 @@ CEngineAPI::Run()                             :1877  → RunListenServer() на 
 | `ci/phase3-ios/engine_core_bootstrap_probe.cpp` | то же без UIKit, `main()` для Simulator-прогона macOS | VERIFIED (линковка и прогон, run `48989373764`) |
 | `ci/phase3-ios/apply_phase3_patches.py` | диагностические `Msg()`/`os_log` в переходы стадий `CAppSystemGroup` (применяется в обеих job renderer workflow; те же маркеры `[cssource] AppSystem stage=` видны в консоли run `50378640944` и в `engine.log` обоих стартов run `50409997806` --- 12 и 14 строк) | порядок вызовов не меняет |
 | `hl2_launcher` + dylib движка (renderer workflow; 29 Mach-O в IPA вместе с `SDL2` и двумя ANGLE frameworks) | настоящий цикл из раздела 2 | собран (M1B-B VERIFIED); выполнялся в Simulator: run `50378640944` --- до `PreInit()` внутренней группы, процесс завершён скриптом; run `50409997806` --- оба старта до конца: content-free до `PreInit()` с завершением процессом, lifecycle через `InitSystems()` и `ModInit()` до `Error()` в `SetupStartupGraphic()`; `CEngineAPI::MainLoop()` не выполнялся |
-| `Bridge/EngineBridge.h/.mm`, `@interface EngineBridge` | интерфейс из `PROJECT_PLAN.md` §4.1–4.2 | не реализован; файлов в репозитории нет |
+| `Bridge/EngineBridge.h/.mm`, `@interface EngineBridge` | целевой интерфейс из [описания архитектуры](ARCHITECTURE.md) | не реализован; файлов в репозитории нет |
 
 `EngineHost` не заменяет цикл движка и не должен им считаться: `Main()` там
 пустой, `eng->Frame()` не вызывается.
@@ -402,7 +402,7 @@ UIKit callback'и до `SDL_PollEvent` в реальном запуске. Вв�
 (`sys_dll2.cpp:1960–1970`) грузит client и server DLL игры до входа в `Main()`, а
 `eng->Load()` внутри `Main()` (`sys_engine.cpp:210–230`) вызывает `Sys_InitGame()`
 --- инициализацию хоста. Игровых библиотек в репозитории нет и быть не должно
-(`AGENTS.md`: игровые данные отдельно от кода). Поэтому M2 делится на то, что
+(игровые данные отдельно от кода; см. [руководство по сборке](IOS_BUILD.md)). Поэтому M2 делится на то, что
 проверяется в CI без игрового контента, и то, что требует данных пользователя.
 
 | Gate | Что подтверждает | Где | Статус |
@@ -718,7 +718,7 @@ gate` выполняют `check_simulator_runtime.py` под `set -o pipefail` �
 
 ### iPhoneOS D3D9Metal: early launch checks
 
-`ci/phase3-ios/patch_ios_default_game.py` fixes the lifetime of `argv[0]`, returns a defined failure when arguments are absent and stops before `dlopen` if any argument allocation failed. It also closes the input settings stream. **VERIFIED**: five patch tests against the pin on Windows, including composition with the launcher re-exec and exit patches. **NOT TESTED**: signed device startup, shutdown and relaunch. See [project state](./PROJECT_STATE.md).
+`ci/phase3-ios/patch_ios_default_game.py` fixes the lifetime of `argv[0]`, returns a defined failure when arguments are absent and stops before `dlopen` if any argument allocation failed. It also closes the input settings stream. **VERIFIED**: five patch tests against the pin on Windows, including composition with the launcher re-exec and exit patches. **NOT TESTED** in this run: signed device startup, shutdown and relaunch. See [later device results](MILESTONE_3_RESULTS.md).
 
 ### Device run 50526090888: client load boundary
 

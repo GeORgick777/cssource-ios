@@ -11,6 +11,8 @@
 | Завершение `test_hardware` | **VERIFIED** | `engine.log` 2.58.1: `Game started`, 58,52 FPS и штатный выход с карты; скриншот 2.59.1: 59,55 FPS |
 | Шашки touch UI и чёрная вода | **VERIFIED** | Скриншоты 2.59.1: подписи вместо error material; вода в проверенной сцене отображается. Владелец подтвердил исправления |
 
-Проверенная сборка — `GAME=cstrike RENDERER=d3d9metal`, ARM64, deployment target iOS 16.0. [CI #50775182883](https://github.com/GeORgick777/cssource-ios/actions/runs/50775182883); SHA-256 локально проверенного IPA `1672bbe7cbe86836e2974f88e1312dc3bf5a78910f1c146022156c2e993f63ff`. Скриншоты и сырые журналы остаются вне репозитория. [Технический разбор](research/IOS_METAL_BLACK_SCREEN.md) сохраняет причины и проверенные исправления.
+Проверенная сборка — `GAME=cstrike RENDERER=d3d9metal`, ARM64, deployment target iOS 16.0. [CI #50775182883](https://github.com/GeORgick777/cssource-ios/actions/runs/50775182883); SHA-256 проверенного IPA `1672bbe7cbe86836e2974f88e1312dc3bf5a78910f1c146022156c2e993f63ff`. Скриншоты и сырые журналы остаются вне репозитория. [ADR 0008](ADR/0008-device-d3d9metal.md) объясняет выбор рендера и совместимость с Metal.
+
+Порт использует совместимое декодирование вариантов VCS для GameUI, 13-битные индексы `CBaseHandle` и дополнительные варианты `LightmappedGeneric` для отрисовки мира. Ранний выход `CBaseEntityList::RemoveEntity` для `INVALID_EHANDLE_INDEX` устраняет сбой при выходе с карты. Для воды выбираются `water_ps20b` и `watercheap_ps20b`; подписи на touch-кнопках заменяют отсутствующие материалы без изменения зон нажатия.
 
 Не подтверждены матч с ботами, онлайн, контрольная пара VPK, штатное завершение всего приложения, foreground/background и покрытие других устройств. Скриншоты не устанавливают полное покрытие материалов или производительность на других моделях. Следующий этап — [Milestone 4](MILESTONE_4_RESULTS.md).

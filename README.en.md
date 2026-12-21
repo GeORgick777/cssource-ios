@@ -9,7 +9,7 @@ An experimental native port of Counter-Strike: Source (Source Engine 1). The tes
 | Stage | Status | Evidence |
 |---|---|---|
 | Milestone 1 | **VERIFIED** | Native host build, link and launch; [report](docs/MILESTONE_1_RESULTS.md) |
-| Milestone 2 | **VERIFIED** | Game module loading, Source initialization and interactive menu on iPhone; [project state](docs/PROJECT_STATE.md) |
+| Milestone 2 | **VERIFIED** | Game module loading, Source initialization and interactive menu on iPhone; [report](docs/MILESTONE_2_ENGINE_LIFECYCLE.md) |
 | Milestone 3 | **VERIFIED** | Visible 3D world, local match and movement, completed built-in benchmark; [report](docs/MILESTONE_3_RESULTS.md) |
 | Milestone 4 | **VERIFIED** | The baseline is on `main`; CI was verified and temporary branches were archived and removed. [Results](docs/MILESTONE_4_RESULTS.md) |
 | Beta-1 / Beta-2 / Release Candidate | **NOT STARTED** | Separate development stages that follow |
@@ -32,7 +32,7 @@ A local match is confirmed. Matches with bots, online play, positive and negativ
 
 | Path | Purpose |
 |---|---|
-| `ci/phase3-ios/` | 407 regression tests; patches, build scripts and checks |
+| `ci/phase3-ios/` | 404 regression tests; patches, build scripts and checks |
 | `.github/workflows/` | Device CI, earlier Simulator build gates and tests |
 | `ios/CSSourceIOS/` | Research UIKit host from earlier stages |
 | `docs/` | Device evidence, history and architectural decisions |
@@ -44,7 +44,7 @@ Tests: `python ci/phase3-ios/run_unit_tests.py` (Python 3.13, pinned upstream ch
 - `docs/IOS_BUILD.md`, `docs/TOOLCHAIN.md`
 - `docs/ARCHITECTURE.md`, `docs/DEPENDENCY_STATUS.md`, `docs/ADR/0008-device-d3d9metal.md`
 - `docs/MILESTONE_1_RESULTS.md`, `docs/MILESTONE_2_ENGINE_LIFECYCLE.md`, `docs/MILESTONE_3_RESULTS.md`, `docs/MILESTONE_4_RESULTS.md`
-- `docs/PROJECT_STATE.md`, `docs/LEGAL_AND_LICENSES.md`, `PROJECT_PLAN.md`
+- `docs/REPORT_FORMAT.md`, `docs/LEGAL_AND_LICENSES.md`
 
 ## License and acknowledgements
 

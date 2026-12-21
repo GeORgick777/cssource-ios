@@ -10,14 +10,12 @@ on:
       - ".github/workflows/ios-phase3-bootstrap.yml"
       - "ci/phase3-ios/**"
       - "ci/tier1-ios/apply_ios_patches.py"
-      - "Scripts/resume_project.py"
       - "ios/CSSourceIOS/**"
       # test_report_format.py reads the reports and the README files.
       - "docs/**"
       - "README.md"
       - "README.en.md"
       # test_legal_licenses.py reads the policy, its registry, the license and the notices.
-      - "AGENTS.md"
       - "LICENSE"
       - "NOTICE"
 

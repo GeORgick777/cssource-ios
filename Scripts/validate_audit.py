@@ -15,7 +15,6 @@ from pathlib import Path
 
 REQUIRED_FILES = (
     "ENGINE_RESEARCH.md",
-    "PROJECT_PLAN.md",
     "docs/REPOSITORY_COMPARISON.md",
     "docs/LEGAL_AND_LICENSES.md",
     "docs/TOOLCHAIN.md",

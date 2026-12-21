@@ -33,9 +33,6 @@ when creating messages, for example
 `git -c i18n.commitEncoding=UTF-8 commit -F <UTF-8-file>`; avoid passing
 non-ASCII text through a shell pipeline whose active code page is not UTF-8.
 
-The previously published damaged messages and their recovery are recorded in
-`docs/COMMIT_MESSAGE_UTF8_RECOVERY.md`.
-
 ## История: аудит рендерера Milestone 1B
 
 The exact-pinned source audit can be run without Apple tools:
@@ -264,7 +261,7 @@ lifecycle only. It does not verify physical-device installation, the full
 The full engine graph is built by `.github/workflows/ios-milestone1b-renderer.yml`
 (`docs/MILESTONE_1B_FINAL_RESULTS.md`); the lifecycle of the engine behind
 `LauncherMain()` is audited in `docs/MILESTONE_2_ENGINE_LIFECYCLE.md`.
-Этот результат Phase 3 относится к Simulator. Текущие аппаратные результаты и блокеры указаны в [состоянии проекта](./PROJECT_STATE.md).
+Этот результат Phase 3 относится к Simulator. Фактические результаты на iPhone и ограничения приведены в [отчёте Milestone 3](./MILESTONE_3_RESULTS.md).
 
 ## Signing boundaries
 

@@ -7,8 +7,8 @@
 который выполняется в CI вместе с остальными unit-тестами.
 
 Дополнение Milestone 2.1 (2026-12-19): профиль D3D9METAL — запись 5.2.6 (`libd3d9metal.a`
-профиля) и `patch_d3d9metal_profile.py` в перечне скриптов раздела 5.2; состояние профиля —
-`docs/M2_1_HANDOFF.md`.
+профиля) и `patch_d3d9metal_profile.py` в перечне скриптов раздела 5.2; архитектура профиля —
+[ADR 0008](ADR/0008-device-d3d9metal.md).
 
 Документ состоит из трёх частей. Раздел 1 — **политика владельца проекта**: нормативный
 текст, дословно; агенты его не редактируют. Разделы 3–6 — лицензия собственного кода,
@@ -21,11 +21,10 @@
 
 ## 1. Политика использования open-source источников (владелец проекта, 2026-12-19)
 
-Текст ниже — дословная копия политики владельца проекта. Та же копия находится в
-`AGENTS.md`; тест `ci/phase3-ios/test_legal_licenses.py` сверяет обе копии между собой и
-с контрольной суммой. Политику меняет только владелец проекта — одновременно в обоих
-файлах. Реестр внешних компонентов ведётся по разделу 8 политики (раздел 4 этого
-документа).
+Текст ниже — дословная копия политики владельца проекта.
+Тест `ci/phase3-ios/test_legal_licenses.py` сверяет её с контрольной суммой.
+Политику меняет только владелец проекта. Реестр внешних компонентов ведётся
+по разделу 8 политики (раздел 4 этого документа).
 
 <!-- policy:open-source-usage:begin -->
 ПОЛИТИКА ИСПОЛЬЗОВАНИЯ OPEN-SOURCE ИСТОЧНИКОВ CSSOURCE-IOS
@@ -192,7 +191,7 @@ SHA-256 текста политики (UTF-8, LF): `1f12fefa37068c20c72c8fddfe43
 | Лицензии открытых проектов | единых правил не было; по Xash3D — «a new component-level audit» | GPL, LGPL, Apache, MIT, Zlib и другие признанные лицензии — условия использования, а не запрет (политика, разделы 1 и 4); совместимость лицензий проверяется (раздел 4, пункт 5) |
 | Лицензия собственного кода | не была определена (файла `LICENSE` не было) | Apache-2.0 для оригинальных компонентов (политика, раздел 2; раздел 3 этого документа) |
 | Учёт зависимостей | аудит как отчёт Phase 0 | реестр обязателен: 11 полей на каждый интегрируемый компонент, запись вносится в том же изменении (политика, разделы 4 и 8; раздел 4 этого документа) |
-| Игровой код CS:S (`vrad258/cstrike_sdk2013`) | права на добавленный код **UNKNOWN**; «BLOCKED … until CS:S game-code rights are established or a clean-room implementation is produced» | факт без изменений: права **UNKNOWN**. Исследование и использование как инвентаря модулей не ограничены; прямой перенос — после установления прав (политика, раздел 5). Способ использования выбирается из интеграции, адаптации, отдельного компонента или самостоятельной реализации (политика, раздел 9); clean-room не является решением по умолчанию (`AGENTS.md`). Решение остаётся за владельцем проекта |
+| Игровой код CS:S (`vrad258/cstrike_sdk2013`) | права на добавленный код **UNKNOWN**; «BLOCKED … until CS:S game-code rights are established or a clean-room implementation is produced» | факт без изменений: права **UNKNOWN**. Исследование и использование как инвентаря модулей не ограничены; прямой перенос — после установления прав (политика, раздел 5). Способ использования выбирается из интеграции, адаптации, отдельного компонента или самостоятельной реализации (политика, раздел 9); clean-room не является решением по умолчанию. Решение остаётся за владельцем проекта |
 | Игровые данные Valve | вне репозитория и IPA; импорт данных пользователя | без изменений (политика этого не меняет) |
 
 В ADR 0001, ADR 0003, `docs/ARCHITECTURE.md` и `docs/REPOSITORY_COMPARISON.md` стоит
@@ -205,7 +204,7 @@ SHA-256 текста политики (UTF-8, LF): `1f12fefa37068c20c72c8fddfe43
 |---|---|
 | Лицензия оригинальных компонентов | Apache License 2.0 — файл `LICENSE` в корне репозитория |
 | Происхождение текста | скачан 2026-12-19 с `https://www.apache.org/licenses/LICENSE-2.0.txt`: 11358 байт, SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`; последовательность слов совпадает с копией SPDX (`spdx/license-list-data`, `text/Apache-2.0.txt`) |
-| Область действия | оригинальные компоненты (раздел 5.1): `ci/`, `Scripts/`, `.github/`, `ios/`, `docs/`, `README.md`, `README.en.md`, `AGENTS.md`, `PROJECT_PLAN.md`, `ENGINE_RESEARCH.md`; уведомление — файл `NOTICE` |
+| Область действия | оригинальные компоненты (раздел 5.1): `ci/`, `Scripts/`, `.github/`, `ios/`, `docs/`, `README.md`, `README.en.md`, `ENGINE_RESEARCH.md`; уведомление — файл `NOTICE` |
 | Не входит в область | код upstream и сторонних библиотек (их исходников в репозитории нет), игровые данные |
 | Сторонние компоненты | Apache-2.0 автоматически на них не распространяется; каждый сохраняет свою лицензию (политика, раздел 2) |
 | Смена общей лицензии | только через сравнительный анализ и ADR (политика, раздел 2) |
@@ -243,7 +242,7 @@ SHA-256 текста политики (UTF-8, LF): `1f12fefa37068c20c72c8fddfe43
 | Автор | владелец проекта и участники CSSource-iOS |
 | Commit / release | ветка `main`; срез — `git ls-files` на `af93129cba` |
 | Лицензия | Apache-2.0 (`LICENSE` в корне; политика, раздел 2); область действия — раздел 3 этого документа |
-| Используемые компоненты | `ci/` (53 файлов), `Scripts/` (2), `.github/` (6), `ios/` (6), `docs/` (26), корневые `.gitignore`, `AGENTS.md`, `PROJECT_PLAN.md`, `ENGINE_RESEARCH.md`, `README.md`, `README.en.md` — 99 файлов на `af93129cba`; вместе с политикой добавлены `LICENSE`, `NOTICE` и `ci/phase3-ios/test_legal_licenses.py`; профиль D3D9METAL (Milestone 2.1) добавляет `ci/phase3-ios/patch_d3d9metal_profile.py`, `ci/phase3-ios/check_d3d9metal_profile.py`, `ci/phase3-ios/test_d3d9metal_profile.py`, `ci/phase3-ios/build_d3d9metal.sh`, 12 оригинальных файлов модуля `ci/phase3-ios/d3d9metal/` (13-й файл каталога — перенесённый, запись 5.2.6), проверки `ci/phase3-ios/check_d3d9metal_composition.py` и `ci/phase3-ios/mutation_check_d3d9metal.py`, документ передачи `docs/M2_1_HANDOFF.md` и исследовательские отчёты `docs/research/m2_1/` (6 файлов) |
+| Используемые компоненты | `ci/` (53 файлов), `Scripts/` (2), `.github/` (6), `ios/` (6), `docs/` (26), корневые `.gitignore`, `ENGINE_RESEARCH.md`, `README.md`, `README.en.md` — 99 файлов на `af93129cba`; вместе с политикой добавлены `LICENSE`, `NOTICE` и `ci/phase3-ios/test_legal_licenses.py`; профиль D3D9METAL (Milestone 2.1) добавляет `ci/phase3-ios/patch_d3d9metal_profile.py`, `ci/phase3-ios/check_d3d9metal_profile.py`, `ci/phase3-ios/test_d3d9metal_profile.py`, `ci/phase3-ios/build_d3d9metal.sh`, 12 оригинальных файлов модуля `ci/phase3-ios/d3d9metal/` (13-й файл каталога — перенесённый, запись 5.2.6), проверки `ci/phase3-ios/check_d3d9metal_composition.py` и `ci/phase3-ios/mutation_check_d3d9metal.py` и исследовательские отчёты `docs/research/m2_1/` (6 файлов) |
 | Перенесённые файлы | — (это и есть оригинальный код) |
 | Изменения | — |
 | Зависимости | внешние компоненты — разделы 5.2 и 5.3 |
@@ -438,7 +437,7 @@ SHA-256 текста политики (UTF-8, LF): `1f12fefa37068c20c72c8fddfe43
 | `ios-milestone1b-renderer.yml` | push, меняющий `.github/workflows/ios-milestone1b-renderer.yml`, `ci/phase3-ios/**` | `ios-milestone1b-renderer-${{ github.sha }}` (`build/phase3`; 30 дней); `ios-milestone1b-simulator-${{ github.sha }}` (`build/phase3/sim`; 30 дней) | да — `ipa/game-*.ipa`: приложение с движком из закреплённого upstream |
 | `ios-phase2-link.yml` | push, меняющий `.github/workflows/ios-phase2-link.yml`, `ci/tier1-ios/**`, `ci/tier0-ios/**`, `ci/vstdlib-ios/**`, `ci/phase2-ios/**`, `docs/PHASE_2_RESULTS.md` | `ios-phase2-arm64-${{ github.sha }}` (`build/ios-tier1`, `build/ios-tier0`, `build/ios-vstdlib`, `build/ios-link-probe`, `build/phase2`; 14 дней) | да — tier1, tier0, vstdlib из исходников upstream |
 | `ios-phase3-bootstrap.yml` | push, меняющий `.github/workflows/ios-phase3-bootstrap.yml`, `ci/phase3-ios/**`, `ios/**`, `ios/CSSourceIOS.xcodeproj/**`, `docs/PHASE_3_RESULTS.md`, `docs/DEPENDENCY_STATUS.md`, `docs/MILESTONE_1_RESULTS.md`, `docs/MILESTONE_1B_RENDERER_BRINGUP.md`, `docs/ADR/0006-ios-renderer-backend.md`, `ci/phase3-ios/audit_renderer_backend.py` | `ios-phase3-bootstrap-${{ github.sha }}` (`build/ios-tier1`, `build/ios-tier0`, `build/ios-vstdlib`, `build/ios-phase3`, `build/phase3`, `build/xcode-derived/Build/Products/Release-iphoneos/CSSourceIOS.app`, `build/xcode-derived-simulator/Build/Products/Release-iphonesimulator/CSSourceIOS.app`; 14 дней) | да — библиотеки tier1, tier0, vstdlib из исходников upstream; `CSSourceIOS.app` — оригинальный хост |
-| `ios-phase3-unit-tests.yml` | push, меняющий `.github/workflows/ios-phase3-unit-tests.yml`, `.github/workflows/audit-validation.yml`, `.github/workflows/ios-milestone1b-renderer.yml`, `.github/workflows/ios-phase3-bootstrap.yml`, `ci/phase3-ios/**`, `ci/tier1-ios/apply_ios_patches.py`, `ios/CSSourceIOS/**`, `docs/**`, `README.md`, `README.en.md`, `AGENTS.md`, `LICENSE`, `NOTICE` | — | нет |
+| `ios-phase3-unit-tests.yml` | push, меняющий `.github/workflows/ios-phase3-unit-tests.yml`, `.github/workflows/audit-validation.yml`, `.github/workflows/ios-milestone1b-renderer.yml`, `.github/workflows/ios-phase3-bootstrap.yml`, `ci/phase3-ios/**`, `ci/tier1-ios/apply_ios_patches.py`, `ios/CSSourceIOS/**`, `docs/**`, `README.md`, `README.en.md`, `LICENSE`, `NOTICE` | — | нет |
 
 Профиль D3D9METAL (Milestone 2.1) в CI не собирается. Оба job workflow renderer'а вызывают
 скрипты патчей по именам, без glob'а (device job — `.github/workflows/ios-milestone1b-renderer.yml:93-121`,
@@ -602,15 +601,15 @@ Neither action is silently assumed to have happened.
 
 ## 8. Сопровождение
 
-1. Политика меняется только владельцем проекта, одновременно в `AGENTS.md` и в разделе 1;
+1. Политика меняется только владельцем проекта в разделе 1;
   контрольная сумма обновляется в том же изменении.
 2. Новый сторонний компонент — новая запись реестра с одиннадцатью полями в том же
    изменении; выбор способа использования (ADOPT, ADAPT, REIMPLEMENT, REJECT) описывается
    в ADR и отмечается в записи.
 3. Изменение pin'а upstream или `thirdparty` меняет разделы 5.2 и 6 в том же изменении.
 4. Устаревшая запись не удаляется: в неё добавляется дата и новое состояние.
-5. Что проверяет тест `ci/phase3-ios/test_legal_licenses.py`: идентичность двух копий
-   политики и их контрольную сумму; заполненность одиннадцати полей; соответствие
+5. Что проверяет тест `ci/phase3-ios/test_legal_licenses.py`: контрольную сумму
+   политики; заполненность одиннадцати полей; соответствие
    записанных pin'ов и контрольных сумм ANGLE константам сборки
    (`ci/phase3-ios/audit_renderer_backend.py`); наличие каждого скрипта правок в реестре;
    файлы лицензий и версии библиотек, названные в реестре, — в закреплённом дереве;

@@ -9,7 +9,7 @@
 | Этап | Статус | Подтверждение |
 |---|---|---|
 | Milestone 1 | **VERIFIED** | Сборка, линковка и запуск нативного хоста; [отчёт](docs/MILESTONE_1_RESULTS.md) |
-| Milestone 2 | **VERIFIED** | Загрузка игровых модулей, инициализация Source и переход в интерактивное меню на iPhone; [состояние](docs/PROJECT_STATE.md) |
+| Milestone 2 | **VERIFIED** | Загрузка игровых модулей, инициализация Source и переход в интерактивное меню на iPhone; [отчёт](docs/MILESTONE_2_ENGINE_LIFECYCLE.md) |
 | Milestone 3 | **VERIFIED** | Видимый игровой мир, локальный матч и движение, завершение встроенного бенчмарка; [отчёт](docs/MILESTONE_3_RESULTS.md) |
 | Milestone 4 | **VERIFIED** | Срез опубликован в `main`, CI проверен, временные ветки архивированы и удалены; [итоги](docs/MILESTONE_4_RESULTS.md) |
 | Beta-1 / Beta-2 / Release Candidate | **NOT STARTED** | Следующие самостоятельные этапы |
@@ -32,7 +32,7 @@
 
 | Путь | Назначение |
 |---|---|
-| `ci/phase3-ios/` | 407 regression-тестов; патчи, сценарии сборки и проверки |
+| `ci/phase3-ios/` | 404 regression-тестов; патчи, сценарии сборки и проверки |
 | `.github/workflows/` | CI для устройства, исторических сборок Simulator и тестов |
 | `ios/CSSourceIOS/` | Исследовательский UIKit-хост ранних этапов |
 | `docs/` | Проверки устройства, история и архитектурные решения |
@@ -44,7 +44,7 @@
 - `docs/IOS_BUILD.md`, `docs/TOOLCHAIN.md`
 - `docs/ARCHITECTURE.md`, `docs/DEPENDENCY_STATUS.md`, `docs/ADR/0008-device-d3d9metal.md`
 - `docs/MILESTONE_1_RESULTS.md`, `docs/MILESTONE_2_ENGINE_LIFECYCLE.md`, `docs/MILESTONE_3_RESULTS.md`, `docs/MILESTONE_4_RESULTS.md`
-- `docs/PROJECT_STATE.md`, `docs/LEGAL_AND_LICENSES.md`, `PROJECT_PLAN.md`
+- `docs/REPORT_FORMAT.md`, `docs/LEGAL_AND_LICENSES.md`
 
 ## Лицензия и благодарности
 

@@ -1,6 +1,6 @@
 # ADR 0008: D3D9Metal on physical iPhone ARM64
 
-Snapshot: 2026-12-19, local HEAD `ee1bca5cdbdb`, upstream pin `efda7d36c572`.
+Snapshot: 2026-12-19, upstream pin `efda7d36c572`.
 Status: **VERIFIED** — сборка, интерактивный GameUI и локальная игра на физическом iPhone; [результаты 2.59.1](../MILESTONE_3_RESULTS.md).
 Role: renderer and platform decision for M2.1 through M3.
 
@@ -13,14 +13,14 @@ Role: renderer and platform decision for M2.1 through M3.
 
 ## Acceptance
 
-**VERIFIED** on Windows/WSL: 47 profile tests passed, 24 mutations detected, and both composition orders yielded identical trees. See the [handoff](../M2_1_HANDOFF.md).
+**VERIFIED** on Windows/WSL: 47 profile tests passed, 24 mutations detected, and both composition orders yielded identical trees. See the [build and test instructions](../IOS_BUILD.md).
 
 **VERIFIED:** IPA 2.49.1 собран на `macos-15`, установлен после переподписи, создал устройство D3D9/Metal и загрузил фабрику клиента на физическом iPhone. Сборки 2.58.1 и 2.59.1 подтвердили игровой кадр и локальную игру. Синтетическая пара VPK остаётся **NOT TESTED** на устройстве.
 
 ## Дополнение по BC-текстурам, 2026-12-20
 
-На физическом iPhone сборка 2.47.1 создала D3D9 device и дошла до первого выделения DXT5 → BC3, где Metal завершил процесс. [Аппаратная трасса](../research/IOS_METAL_TEXTURE_ABORT.md#аппаратная-трасса-2471-и-исправление) обосновывает проверку BC в существующем `GetDeviceInfo` и декодирование в BGRA8 в Source, если GPU не подтвердил поддержку. Решение сохраняет D3D9Metal, существующий ABI хоста, pin, формат VTF на диске и минимум iOS 16.0. Цена fallback — CPU-декодирование и больший объём памяти для распакованных текстур. [Сборка 2.49.1 прошла место аварии](../research/IOS_METAL_TEXTURE_ABORT.md#приёмка-2491-на-iphone-2026-12-21); первый кадр проверяется отдельно.
+На физическом iPhone сборка 2.47.1 завершалась при первом выделении DXT5 → BC3. Поэтому `GetDeviceInfo` проверяет поддержку BC, а Source декодирует текстуры в BGRA8, если GPU её не подтвердил. Решение сохраняет D3D9Metal, ABI хоста, pin, формат VTF на диске и минимум iOS 16.0. Цена fallback — CPU-декодирование и больший объём памяти для распакованных текстур. Сборка 2.49.1 прошла место аварии; результат отдельной проверки первого кадра приведён в [Milestone 3](../MILESTONE_3_RESULTS.md).
 
 ## Первый вызов нового pipeline
 
-При запуске `2.51.1` (`PID 7604`) mtld3d пропустил draw при первой компиляции; Source рисует заставку всего два раза. В профиле iOS/D3D9Metal штатный режим `shader.asyncCompile=false` сохраняет draw в текущем кадре, дожидаясь нужного pipeline. Явный override `MTLD3D_CONFIG` доступен. Цена — возможная задержка первого кадра с новым шейдером. [В 2.52.1](../research/IOS_METAL_BLACK_SCREEN.md#аппаратный-запуск-2521-gameui-передаёт-draw-в-backbuffer) оба стартовых пакета содержат команды заставки, но кадры GameUI остаются чёрными. Ожидание компиляции сохраняет стартовые команды; постоянную черноту оно не устранило.
+Асинхронная компиляция pipeline пропускала первые команды draw; Source рисует заставку всего два раза. В профиле iOS/D3D9Metal штатный режим `shader.asyncCompile=false` дожидается нужного pipeline и сохраняет draw в текущем кадре. Явный override `MTLD3D_CONFIG` доступен. Цена — возможная задержка первого кадра с новым шейдером. Ожидание компиляции сохраняет команды заставки; для GameUI отдельно понадобилось исправление декодирования вариантов VCS.
