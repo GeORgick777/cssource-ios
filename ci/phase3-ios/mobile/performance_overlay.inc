@@ -27,7 +27,29 @@ void performanceText(vgui::HFont font, int x, int y, const char *label, double v
     g_pMatSystemSurface->DrawColoredText(font, x, y, 238, 244, 248, 255, "%s %s %s", label, number, units);
 }
 
+void performanceSafeBounds(int width, int height, int &left, int &top, int &right, int &bottom)
+{
+    using Area = void (*)(float *);
+    static const auto read = reinterpret_cast<Area>(dlsym(RTLD_DEFAULT, "CSSourceReadSafeArea"));
+    float area[] = {0, 0, 1, 1};
+    if (read) read(area);
+    if (!(area[0] >= 0 && area[1] >= 0 && area[2] <= 1 && area[3] <= 1 && area[0] < area[2] && area[1] < area[3])) {
+        area[0] = area[1] = 0; area[2] = area[3] = 1;
+    }
+    left = int(width * area[0]); top = int(height * area[1]);
+    right = int(width * area[2]); bottom = int(height * area[3]);
+}
+
 enum class Series { FPS, Frame, CPU, Resident, GPU, Render, Submit };
+constexpr int graphSeriesCount = 7;
+constexpr int graphColumns = 96;
+struct PerformanceGraphData {
+    std::array<double, graphColumns> low, high;
+    double peak = 0;
+    unsigned valid = 0;
+};
+std::array<PerformanceGraphData, graphSeriesCount> performanceGraphs;
+int performanceGraphRange = 0;
 double performanceValue(const cssource::PerformancePoint &point, Series series)
 {
     switch (series) {
@@ -42,40 +64,60 @@ double performanceValue(const cssource::PerformancePoint &point, Series series)
     return cssource::unavailable;
 }
 
-void performanceGraph(vgui::HFont font, int x, int y, int width, int height,
-                      Series series, const char *label, int duration)
+void preparePerformanceGraphs(int duration)
 {
-    const auto &snapshot = performanceUI;
-    double peak = 0;
-    unsigned valid = 0;
-    const double end = snapshot.count ? snapshot.points[snapshot.count - 1].timestamp : 0;
-    for (size_t i = 0; i < snapshot.count; ++i) {
-        if (end - snapshot.points[i].timestamp > duration) continue;
-        const double value = performanceValue(snapshot.points[i], series);
-        if (cssource::measured(value)) { peak = MAX(peak, value); ++valid; }
+    const auto &s = performanceUI;
+    performanceGraphRange = duration;
+    for (int i = 0; i < graphSeriesCount; ++i) {
+        auto &graph = performanceGraphs[i];
+        graph.low.fill(cssource::unavailable);
+        graph.high.fill(cssource::unavailable);
+        graph.peak = 0;
+        graph.valid = 0;
+        if (!s.count) continue;
+        const auto end = s.points[s.count - 1].timestamp;
+        for (size_t n = 0; n < s.count; ++n) {
+            const auto &point = s.points[n];
+            const auto age = end - point.timestamp;
+            const auto value = performanceValue(point, static_cast<Series>(i));
+            if (age < 0 || age > duration || !cssource::measured(value)) continue;
+            const auto column = int((graphColumns - 1) * (1 - age / duration));
+            auto &low = graph.low[column], &high = graph.high[column];
+            low = cssource::measured(low) ? MIN(low, value) : value;
+            high = MAX(high, value);
+            graph.peak = MAX(graph.peak, value);
+            ++graph.valid;
+        }
     }
+}
+
+void performanceGraph(vgui::HFont font, int x, int y, int width, int height,
+                      Series series, const char *label, int)
+{
+    const auto &graph = performanceGraphs[static_cast<int>(series)];
     vgui::surface()->DrawSetColor(110, 124, 140, 120);
     vgui::surface()->DrawOutlinedRect(x, y, x + width, y + height);
     g_pMatSystemSurface->DrawColoredText(font, x + 4, y + 2, 185, 212, 237, 255, "%s", label);
-    if (valid < 2) {
+    if (graph.valid < 2) {
         g_pMatSystemSurface->DrawColoredText(font, x + 4, y + height / 2, 210, 210, 210, 255, "Collecting data / N/A");
         return;
     }
-    peak = peak > 0 ? peak : 1;
+    const double peak = graph.peak > 0 ? graph.peak : 1;
     char scale[24];
     metric(scale, sizeof scale, peak);
     g_pMatSystemSurface->DrawColoredText(font, x + width - 66, y + 2, 190, 200, 210, 255, "%s", scale);
     vgui::surface()->DrawSetColor(110, 220, 185, 230);
-    for (size_t i = 1; i < snapshot.count; ++i) {
-        const auto &previous = snapshot.points[i - 1], &current = snapshot.points[i];
-        if (end - previous.timestamp > duration || current.timestamp - previous.timestamp > 2.1) continue;
-        const double a = performanceValue(previous, series), b = performanceValue(current, series);
-        if (!cssource::measured(a) || !cssource::measured(b)) continue;
-        const int x1 = x + int(width * (1 - (end - previous.timestamp) / duration));
-        const int x2 = x + int(width * (1 - (end - current.timestamp) / duration));
-        const int y1 = y + height - 2 - int((height - 21) * a / peak);
-        const int y2 = y + height - 2 - int((height - 21) * b / peak);
-        vgui::surface()->DrawLine(x1, y1, x2, y2);
+    int last = -1, lastY = 0;
+    for (int i = 0; i < graphColumns; ++i) {
+        if (!cssource::measured(graph.low[i])) continue;
+        const int column = x + i * width / (graphColumns - 1);
+        const int high = y + height - 2 - int((height - 21) * graph.high[i] / peak);
+        const int low = y + height - 2 - int((height - 21) * graph.low[i] / peak);
+        vgui::surface()->DrawLine(column, high, column, MAX(high + 1, low));
+        if (last >= 0 && i - last <= 7)
+            vgui::surface()->DrawLine(x + last * width / (graphColumns - 1), lastY, column, high);
+        last = i;
+        lastY = high;
     }
 }
 
@@ -103,10 +145,12 @@ public:
         const int width = 330;
         int parentWidth, parentHeight;
         GetSize(parentWidth, parentHeight);
-        const int x = settings.position == 1 ? 24 : settings.position == 2 ? MAX(24, parentWidth - width - 24) :
-                                                              MAX(24, (parentWidth - width) / 2);
-        const int y = settings.position == 0 ? 24 : MAX(24, parentHeight / 5);
         const int height = settings.expanded ? (settings.graphs ? 395 : 220) : settings.graphs ? 192 : 108;
+        int left,top,right,bottom;
+        performanceSafeBounds(parentWidth,parentHeight,left,top,right,bottom);
+        const int x = settings.position == 1 ? left + 12 : settings.position == 2 ? MAX(left, right - width - 12) :
+                                                                                 MAX(left, (left + right - width) / 2);
+        const int y = settings.position == 0 ? top + 12 : MAX(top, MIN(bottom - height, top + parentHeight / 5));
         vgui::surface()->DrawSetColor(12, 16, 20, 200);
         vgui::surface()->DrawFilledRect(x, y, x + width, y + height);
         if (!settings.enabled || !performanceUI.frames.frames) {
@@ -219,16 +263,25 @@ private:
 
 void CSSourceUpdatePerformancePanels(vgui::Panel *parent)
 {
-    performanceParent = parent;
+    if (performanceParent.Get() != parent) performanceParent = parent;
     const auto settings = CSSourcePerformanceSettings();
     static vgui::DHANDLE<CSSourcePerformancePanel> overlay;
     if (!overlay.Get() && settings.overlay) overlay = new CSSourcePerformancePanel(parent);
-    int width,height;
-    parent->GetSize(width,height);
-    if (overlay.Get()) { overlay->SetVisible(settings.overlay); overlay->SetBounds(0,0,width,height); }
+    if (overlay.Get()) {
+        if (overlay->IsVisible() != settings.overlay) overlay->SetVisible(settings.overlay);
+        if (settings.overlay) {
+            int width,height,overlayWidth,overlayHeight;
+            parent->GetSize(width,height);
+            overlay->GetSize(overlayWidth,overlayHeight);
+            if (width != overlayWidth || height != overlayHeight) overlay->SetBounds(0,0,width,height);
+        }
+    }
+    if (!settings.overlay && !(performanceDashboard.Get() && performanceDashboard->IsVisible())) return;
     const double now = Plat_FloatTime();
-    if ((settings.overlay || (performanceDashboard.Get() && performanceDashboard->IsVisible())) && now >= nextPerformanceUI) {
-        CSSourcePerformanceSnapshot(performanceUI);
+    if (now >= nextPerformanceUI) {
+        const bool refreshed = CSSourcePerformanceSnapshot(performanceUI);
+        if (settings.graphs && (refreshed || performanceGraphRange != settings.historySeconds))
+            preparePerformanceGraphs(settings.historySeconds);
         nextPerformanceUI = now + .25;
     }
 }
