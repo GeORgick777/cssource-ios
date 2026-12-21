@@ -1,6 +1,6 @@
 # CS:S iOS — дорожная карта проекта
 
-Срез 2026-12-21: [Milestone 1–3 завершены в объёме проверенного порта](docs/PROJECT_STATE.md). Проверенная база — 2.59.1 на физическом ARM64 iPhone. [Milestone 4](docs/MILESTONE_4_RESULTS.md) фиксирует состояние, документацию, CI и публикацию. За ним следуют **Beta-1 → Beta-2 → Release Candidate**. Beta-1 в рамках Milestone 4 не начинается.
+Срез 2026-12-21: [Milestone 1–3 завершены в объёме проверенного порта](docs/PROJECT_STATE.md). Проверенная база — 2.59.1 на физическом ARM64 iPhone. [Milestone 4 завершён](docs/MILESTONE_4_RESULTS.md): срез опубликован в `main`, CI проверен, временные ветки очищены. Далее — **Beta-1 → Beta-2 → Release Candidate**. Beta-1 ещё не начата.
 
 Разделы ниже сохраняют технические требования исходного плана. Его внутренние `Phase` и `MVP milestone` — исторические контрольные точки, не новая нумерация основной дорожной карты. Текущие результаты и ограничения находятся в `docs/PROJECT_STATE.md`.
 
@@ -981,8 +981,9 @@ done
 `docs/MILESTONE_1B_FINAL_RESULTS.md`) --- backend рендерера до первого кадра;
 «Milestone 2» (`docs/MILESTONE_2_ENGINE_LIFECYCLE.md`) --- жизненный цикл
 движка, часть «MVP milestone 2»; «Milestone 3» --- инициализация Source Renderer
-и первый кадр, начало «MVP milestone 3». Статус у пункта --- на срез 2026-12-19;
-`[x]` ставится только выполненному критерию. Milestone 4--6 --- NOT STARTED.
+и первый кадр, начало «MVP milestone 3». Раздел ниже сохраняет исторический
+план MVP на 2026-12-19; названия «MVP milestone 4–6» в нём не обозначают
+текущие этапы публикации. Актуальный статус приведён в начале документа.
 
 ## MVP milestone 1 --- Native shell
 

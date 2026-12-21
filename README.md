@@ -11,7 +11,7 @@
 | Milestone 1 | **VERIFIED** | Сборка, линковка и запуск нативного хоста; [отчёт](docs/MILESTONE_1_RESULTS.md) |
 | Milestone 2 | **VERIFIED** | Загрузка игровых модулей, инициализация Source и переход в интерактивное меню на iPhone; [состояние](docs/PROJECT_STATE.md) |
 | Milestone 3 | **VERIFIED** | Видимый игровой мир, локальный матч и движение, завершение встроенного бенчмарка; [отчёт](docs/MILESTONE_3_RESULTS.md) |
-| Milestone 4 | **PARTIAL** | Фиксация рабочего состояния, подготовка публикации и проверка инфраструктуры; [критерии](docs/MILESTONE_4_RESULTS.md) |
+| Milestone 4 | **VERIFIED** | Срез опубликован в `main`, CI проверен, временные ветки архивированы и удалены; [итоги](docs/MILESTONE_4_RESULTS.md) |
 | Beta-1 / Beta-2 / Release Candidate | **NOT STARTED** | Следующие самостоятельные этапы |
 
 На сборке **2.59.1** подтверждены устранение розово-чёрных заглушек сенсорных кнопок и восстановление отображения воды в проверенной сцене. Встроенный `test_hardware` показал **59,55 FPS** в одном прогоне; это результат конкретного устройства и настроек. Сборка: [GitHub Actions #50775182883](https://github.com/GeORgick777/cssource-ios/actions/runs/50775182883).
@@ -83,4 +83,4 @@
 
 ## Дорожная карта
 
-После завершения Milestone 4: **Beta-1 → Beta-2 → Release Candidate**. Beta-1 и Beta-2 — отдельные этапы разработки; RC — заключительная подготовка к релизу.
+Milestone 4 завершён. Следующие этапы: **Beta-1 → Beta-2 → Release Candidate**. Beta-1 ещё не начата.

@@ -1,15 +1,15 @@
 # Состояние CS:S iOS
 
 Branch: `main`
-HEAD: `ee1bca5cdbdb935ba31c7adba3f8cb79638aa5a0`
-Next: `M4-01`
+HEAD: `906dc92ccb1b123c40a76abbde4e3ccf3d26d564bb02c2bb4c634d7887a417d0`
+Next: `NONE`
 
-Дата среза: 2026-12-21. Проверенная аппаратная база — [2.59.1](./MILESTONE_3_RESULTS.md), `GAME=cstrike RENDERER=d3d9metal`, iPhone ARM64, deployment target iOS 16.0. HEAD в блоке выше — опорная точка локального рабочего дерева, а не SHA сборки. Доказательства сборки привязаны к своему CI run.
+Дата среза: 2026-12-21. Проверенная аппаратная база — [2.59.1](./MILESTONE_3_RESULTS.md), `GAME=cstrike RENDERER=d3d9metal`, iPhone ARM64, deployment target iOS 16.0. HEAD в блоке выше — опубликованный срез кода до закрывающего коммита документации. Доказательства сборки привязаны к своему CI run.
 
 - **Milestone 1 — завершён:** [нативный хост, сборка и линковка](./MILESTONE_1_RESULTS.md); исторический Simulator не используется для приёмки устройства.
 - **Milestone 2 — завершён в объёме рабочего запуска:** загрузка встроенных модулей, Source, звук на уровне инициализации, GameUI и игровой цикл наблюдались на iPhone. Дополнительные lifecycle-проверки сохранены как ограничения, см. [историю](./MILESTONE_2_ENGINE_LIFECYCLE.md).
 - **Milestone 3 — завершён:** видимый мир, локальная игра и бенчмарк; исправления воды и touch UI подтверждены в проверенных сценах. [Доказательства](./MILESTONE_3_RESULTS.md).
-- **Milestone 4 — в работе:** [публикуемый срез и проверки](./MILESTONE_4_RESULTS.md). Beta-1 не начата.
+- **Milestone 4 — завершён:** [публикация в `main`, проверки и очистка веток](./MILESTONE_4_RESULTS.md). Beta-1 не начата.
 
 [ADR 0008](./ADR/0008-device-d3d9metal.md) описывает цепочку D3D9Metal, а [IOS_BUILD](./IOS_BUILD.md) — сборку и установку. Пользовательские игровые данные хранятся в `Documents`, игровые dylib — в подписанном `.app`.
 

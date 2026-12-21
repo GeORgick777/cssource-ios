@@ -11,7 +11,7 @@ An experimental native port of Counter-Strike: Source (Source Engine 1). The tes
 | Milestone 1 | **VERIFIED** | Native host build, link and launch; [report](docs/MILESTONE_1_RESULTS.md) |
 | Milestone 2 | **VERIFIED** | Game module loading, Source initialization and interactive menu on iPhone; [project state](docs/PROJECT_STATE.md) |
 | Milestone 3 | **VERIFIED** | Visible 3D world, local match and movement, completed built-in benchmark; [report](docs/MILESTONE_3_RESULTS.md) |
-| Milestone 4 | **PARTIAL** | Baseline freeze, publication preparation and infrastructure checks; [criteria](docs/MILESTONE_4_RESULTS.md) |
+| Milestone 4 | **VERIFIED** | The baseline is on `main`; CI was verified and temporary branches were archived and removed. [Results](docs/MILESTONE_4_RESULTS.md) |
 | Beta-1 / Beta-2 / Release Candidate | **NOT STARTED** | Separate development stages that follow |
 
 Build **2.59.1** removed the missing-material checkerboard from touch controls and restored water rendering in the tested scene. The built-in `test_hardware` run reported **59.55 FPS** on that device and its settings. Build: [GitHub Actions #50775182883](https://github.com/GeORgick777/cssource-ios/actions/runs/50775182883).
@@ -84,4 +84,4 @@ registry `docs/LEGAL_AND_LICENSES.md`.
 
 ## Road map
 
-After Milestone 4: **Beta-1 → Beta-2 → Release Candidate**. Beta-1 and Beta-2 are separate development stages; RC is the final preparation for release.
+Milestone 4 is complete. The next stages are **Beta-1 → Beta-2 → Release Candidate**. Beta-1 has not started.
