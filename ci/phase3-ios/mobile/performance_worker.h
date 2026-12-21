@@ -20,7 +20,6 @@ struct PerformanceSnapshot {
     bool haveDelta30 = false, haveDelta300 = false;
     double physicalMiB = unavailable;
     bool recording = false;
-    int windowSeconds = 30, intervalMs = 750;
     char notice[160]{};
 };
 
@@ -39,7 +38,7 @@ public:
 
     // Engine thread only. The worker is created on first enable or explicit command.
     bool start() {
-        if (thread_.joinable()) return true;
+        if (thread_.joinable()) return !stop_.load(std::memory_order_relaxed);
         try { thread_ = std::thread(&PerformanceWorker::run, this); }
         catch (...) { return false; }
         return true;
@@ -54,6 +53,7 @@ public:
         }
     }
     void publishFrame(double time, double renderMs) {
+        if (stop_.load(std::memory_order_relaxed)) return;
         if (!frames_.push({time, renderMs, epoch_})) {
             ++epoch_; // do not count time across an unobserved frame
             dropped_.fetch_add(1, std::memory_order_relaxed);
@@ -106,6 +106,7 @@ private:
             bool changed = active != activeBefore;
             if (changed) {
                 stats.pause();
+                metal = RenderSample{};
                 lastSample = -1;
                 nextSample = 0;
                 activeBefore = active;
@@ -115,6 +116,7 @@ private:
             while (frames_.pop(frame)) if (active) stats.frame(frame);
             RenderSample incoming;
             while (render_.pop(incoming)) {
+                if (!active || !detailed) continue;
                 const auto add = [](double &total, double value) {
                     if (measured(value)) total = (measured(total) ? total : 0) + value;
                 };
@@ -135,9 +137,7 @@ private:
                         break;
                     case PerformanceAction::Clear: stats.clearHistory(); break;
                     case PerformanceAction::RecordStart:
-                        recording.clear();
-                        for (size_t i = 0; i < stats.points.size(); ++i) recording.push(stats.points.at(i));
-                        saving = true; haveRecording = true;
+                        recording.clear(); saving = true; haveRecording = true;
                         std::strcpy(next.notice, "Recording: latest five minutes");
                         break;
                     case PerformanceAction::RecordStop:
@@ -160,11 +160,12 @@ private:
             const double now = clock_();
             if (active && now >= nextSample) {
                 auto system = sample_(detailed);
-                if (lastSample >= 0) cpuLoad(system, previous, now - lastSample, cores_.load());
+                const double interval = lastSample >= 0 ? now - lastSample : unavailable;
+                if (lastSample >= 0) cpuLoad(system, previous, interval, cores_.load());
                 previous = system;
                 lastSample = now;
                 nextSample = now + std::max(double(settings >> 2) / 1000, 0.25);
-                next.latest = stats.sample(now, system, detailed ? metal : RenderSample{}, map_.load());
+                next.latest = stats.sample(now, system, detailed ? metal : RenderSample{}, map_.load(), interval);
                 metal = RenderSample{};
                 if (saving) recording.push(next.latest);
                 if (measured(system.footprintMiB)) peak = std::max(peak, system.footprintMiB);
@@ -176,7 +177,6 @@ private:
                 next.physicalMiB = measured(next.latest.system.physicalMiB) ? next.latest.system.physicalMiB : unavailable;
                 next.count = stats.points.size();
                 next.recording = saving;
-                next.intervalMs = int(settings >> 2);
                 next.dropped = dropped_.load() - droppedAtReset;
                 next.haveDelta30 = next.haveDelta300 = false;
                 double age30 = -1, age300 = -1;

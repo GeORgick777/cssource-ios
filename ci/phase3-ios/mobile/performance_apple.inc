@@ -21,3 +21,14 @@ void CSSourcePerformanceBundleVersion(char *app, char *build, size_t capacity)
         strlcpy(build, version ? version : "", capacity);
     }
 }
+
+__attribute__((visibility("default")))
+int CSSourcePerformanceDocuments(char *path, size_t capacity)
+{
+    @autoreleasepool {
+        NSURL *documents = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory
+                                                                  inDomains:NSUserDomainMask] firstObject];
+        const char *bytes = [[documents path] fileSystemRepresentation];
+        return bytes && strlcpy(path, bytes, capacity) < capacity;
+    }
+}

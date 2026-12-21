@@ -63,16 +63,18 @@ cssource::SystemSample sampleSystem(bool detailed)
     }();
     sample.physicalMiB = physical;
     using Thermal = int (*)();
-    auto thermal = reinterpret_cast<Thermal>(dlsym(RTLD_DEFAULT, "CSSourcePerformanceThermalState"));
+    static const auto thermal = reinterpret_cast<Thermal>(dlsym(RTLD_DEFAULT, "CSSourcePerformanceThermalState"));
     if (thermal) sample.thermal = thermal();
     return sample;
 }
 
 bool writePerformance(const cssource::PerformancePoint *rows, size_t count, char *notice, size_t capacity)
 {
-    const char *home = getenv("HOME");
-    if (!home || home[0] != '/') return false;
-    const std::string directory = std::string(home) + "/Documents/Performance";
+    using Documents = int (*)(char *, size_t);
+    auto documents = reinterpret_cast<Documents>(dlsym(RTLD_DEFAULT, "CSSourcePerformanceDocuments"));
+    char documentsPath[4096];
+    if (!documents || !documents(documentsPath, sizeof documentsPath)) return false;
+    const std::string directory = std::string(documentsPath) + "/Performance";
     if (mkdir(directory.c_str(), 0700) != 0 && errno != EEXIST) return false;
     cssource::PerformanceMetadata metadata;
     using BundleVersion = void (*)(char *, char *, size_t);
@@ -108,7 +110,7 @@ bool writePerformance(const cssource::PerformancePoint *rows, size_t count, char
 }
 
 cssource::PerformanceWorker perfWorker(performanceClock, sampleSystem, writePerformance);
-bool workerStarted = false, metalEnabled = false;
+bool workerStarted = false, metalEnabled = false, launchConfigured = false;
 double nextMetalSample = 0;
 
 bool startPerformance()
@@ -179,6 +181,8 @@ void runPerformanceCommand(const char *action, const char *value)
 
 void launchPerformanceOptions()
 {
+    if (launchConfigured) return;
+    launchConfigured = true;
     if (CommandLine()->FindParm("-cssource-perf")) perfEnabled.SetValue(1);
     if (CommandLine()->FindParm("-cssource-perf-off")) perfEnabled.SetValue(0);
     if (CommandLine()->FindParm("-cssource-perf-overlay")) perfOverlay.SetValue(1);
@@ -201,14 +205,14 @@ bool CSSourcePerformanceSnapshot(cssource::PerformanceSnapshot &snapshot) { retu
 
 CON_COMMAND(cssource_perf, "Control iOS performance monitoring; call without parameters for help")
 {
+    launchPerformanceOptions();
     if (args.ArgC() > 3) { Warning("Too many performance command arguments\n"); return; }
     runPerformanceCommand(args.Arg(1), args.Arg(2));
 }
 
 void CSSourcePerfRender(void (*render)())
 {
-    static bool configured = false;
-    if (!configured) { configured = true; launchPerformanceOptions(); }
+    launchPerformanceOptions();
     const bool active = perfEnabled.GetBool() && (!game || game->IsActiveApp());
     if (active && !workerStarted && !startPerformance()) {
         perfEnabled.SetValue(0);
@@ -217,7 +221,10 @@ void CSSourcePerfRender(void (*render)())
         return;
     }
     const bool detailed = active && perfDetailed.GetBool();
-    if (workerStarted) perfWorker.configure(active, detailed, performanceSettings().intervalMs);
+    if (workerStarted) {
+        const int update = perfInterval.GetInt();
+        perfWorker.configure(active, detailed, update == 500 || update == 1000 ? update : 750);
+    }
     if (detailed && !metalEnabled) {
         readMetal = reinterpret_cast<MetalPerf>(dlsym(RTLD_DEFAULT, "CSSourceMetalPerf"));
         if (readMetal) readMetal(1);
@@ -253,4 +260,11 @@ void CSSourcePerfRender(void (*render)())
         perfWorker.mapLoad(mapLoad.IsValid() && mapLoad.GetFloat() > 0 ? mapLoad.GetFloat() : cssource::unavailable);
         nextMapSample = end + 1;
     }
+}
+
+void CSSourcePerformanceInactive()
+{
+    if (workerStarted) perfWorker.configure(false, false, 750);
+    if (metalEnabled && readMetal) readMetal(0);
+    metalEnabled = false;
 }

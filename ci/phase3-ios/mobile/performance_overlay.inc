@@ -6,7 +6,7 @@ namespace {
 cssource::PerformanceSnapshot performanceUI;
 double nextPerformanceUI = 0;
 vgui::DHANDLE<vgui::Frame> performanceDashboard;
-vgui::Panel *performanceParent = nullptr;
+vgui::DHANDLE<vgui::Panel> performanceParent;
 
 vgui::HFont performanceFont(vgui::Panel *panel)
 {
@@ -106,10 +106,10 @@ public:
         const int x = settings.position == 1 ? 24 : settings.position == 2 ? MAX(24, parentWidth - width - 24) :
                                                               MAX(24, (parentWidth - width) / 2);
         const int y = settings.position == 0 ? 24 : MAX(24, parentHeight / 5);
-        const int height = settings.expanded ? (settings.graphs ? 395 : 220) : 108;
+        const int height = settings.expanded ? (settings.graphs ? 395 : 220) : settings.graphs ? 192 : 108;
         vgui::surface()->DrawSetColor(12, 16, 20, 200);
         vgui::surface()->DrawFilledRect(x, y, x + width, y + height);
-        if (!performanceUI.frames.frames) {
+        if (!settings.enabled || !performanceUI.frames.frames) {
             g_pMatSystemSurface->DrawColoredText(font,x+8,y+8,240,240,240,255,"%s",settings.enabled ? "Collecting data..." : "Monitoring disabled");
             return;
         }
@@ -120,7 +120,10 @@ public:
         performanceText(font,x+8,y+60,"GPU buffers",performanceUI.latest.metal.gpuWindowMs,"ms/window");
         if (settings.thermal)
             g_pMatSystemSurface->DrawColoredText(font,x+8,y+78,240,240,240,255,"Thermal: %s",performanceThermal(performanceUI.latest.system.thermal));
-        if (!settings.expanded) return;
+        if (!settings.expanded) {
+            if (settings.graphs) performanceGraph(font,x+8,y+108,310,70,Series::FPS,"FPS",settings.historySeconds);
+            return;
+        }
         performanceText(font,x+8,y+100,"Average FPS",performanceUI.frames.averageFps);
         performanceText(font,x+8,y+118,"1% low",performanceUI.frames.low1,"FPS");
         performanceText(font,x+8,y+136,"0.1% low",performanceUI.frames.low01,"FPS");
@@ -147,17 +150,19 @@ public:
             {"Thermal","thermal"},{"Compact/Expanded","expanded"},{"30 seconds","range 30"},{"60 seconds","range 60"},
             {"5 minutes","range 300"},{"500 ms","interval 500"},{"750 ms","interval 750"},{"1000 ms","interval 1000"},
             {"Reset statistics","reset"},{"Clear history","clear"},{"Record start","record start"},{"Record stop","record stop"},
-            {"Export CSV","export"},{"Overlay top","position top"},{"Overlay left","position left"},{"Overlay right","position right"}
+            {"Export CSV","export"},{"Overlay top","position top"},{"Overlay left","position left"},{"Overlay right","position right"},
+            {"Render / commit graph","rendergraph"}
         };
         for (int i = 0; i < ARRAYSIZE(controls); ++i) {
             auto *button = new vgui::Button(this, controls[i][1], controls[i][0]);
-            button->SetBounds(10 + (i % 5) * 178, 31 + (i / 5) * 27, 171, 24);
+            button->SetBounds(i == 20 ? 715 : 10 + (i % 5) * 178, i == 20 ? 527 : 31 + (i / 5) * 27, 171, 24);
             button->SetCommand(controls[i][1]);
             button->AddActionSignalTarget(this);
         }
     }
     void OnCommand(const char *command) override {
         if (!Q_stricmp(command,"Close")) { Frame::OnCommand(command); return; }
+        if (!Q_stricmp(command,"rendergraph")) { showSubmit_ = !showSubmit_; return; }
         const char *action = command;
         if (!Q_stricmp(command,"monitor")) action = CSSourcePerformanceSettings().enabled ? "off" : "on";
         Cbuf_AddText(CFmtStr("cssource_perf %s\n",action));
@@ -182,15 +187,18 @@ public:
         performanceText(font,450,248,"Footprint",s.latest.system.footprintMiB,"MiB"); performanceText(font,675,248,"Virtual",s.latest.system.virtualMiB,"MiB");
         performanceText(font,12,268,"GPU buffers",s.latest.metal.gpuWindowMs,"ms/window"); performanceText(font,230,268,"Render CPU",s.latest.renderWallMs,"ms");
         performanceText(font,450,268,"commit CPU",s.latest.metal.cpuSubmitMs,"ms/window"); performanceText(font,675,268,"Shown callbacks",s.latest.metal.displayed);
-        g_pMatSystemSurface->DrawColoredText(font,12,290,230,235,240,255,"Thermal %s | Renderer D3D9Metal | measured %.1fs | intervals %llu | dropped %llu | GPU utilization N/A",
-            performanceThermal(s.latest.system.thermal),s.frames.elapsed,(unsigned long long)s.frames.frames,(unsigned long long)s.dropped);
+        int screenWidth, screenHeight;
+        vgui::surface()->GetScreenSize(screenWidth,screenHeight);
+        g_pMatSystemSurface->DrawColoredText(font,12,290,230,235,240,255,"Thermal %s | D3D9Metal | VGUI %dx%d | measured %.1fs | lost samples %llu | GPU utilization N/A",
+            settings.thermal ? performanceThermal(s.latest.system.thermal) : "hidden",screenWidth,screenHeight,s.frames.elapsed,(unsigned long long)s.dropped);
         if (settings.graphs) {
             performanceGraph(font,12,315,286,78,Series::FPS,"FPS",settings.historySeconds);
             performanceGraph(font,310,315,286,78,Series::Frame,"Frame ms",settings.historySeconds);
             performanceGraph(font,608,315,286,78,Series::CPU,"CPU / core %",settings.historySeconds);
             performanceGraph(font,12,402,286,78,Series::Resident,"Resident MiB",settings.historySeconds);
             performanceGraph(font,310,402,286,78,Series::GPU,"GPU ms/window",settings.historySeconds);
-            performanceGraph(font,608,402,286,78,Series::Submit,"commit CPU ms/window",settings.historySeconds);
+            performanceGraph(font,608,402,286,78,showSubmit_ ? Series::Submit : Series::Render,
+                             showSubmit_ ? "commit CPU ms/window" : "render CPU wall ms",settings.historySeconds);
         }
         performanceText(font,12,490,"Footprint peak",s.peakFootprint,"MiB");
         // Memory deltas may be negative, unlike unavailable absolute metrics.
@@ -204,6 +212,8 @@ public:
         g_pMatSystemSurface->DrawColoredText(font,12,536,180,220,255,255,"%s",s.notice[0]?s.notice:"Collecting data; CSV export: Files > SourceEngine > Performance");
         g_pMatSystemSurface->DrawColoredText(font,12,557,195,200,210,255,"Percentiles: latest <=8192 intervals; low FPS requires >=100 / >=1000 intervals. GPU time is not display FPS.");
     }
+private:
+    bool showSubmit_ = false;
 };
 } // namespace
 
@@ -225,8 +235,8 @@ void CSSourceUpdatePerformancePanels(vgui::Panel *parent)
 
 CON_COMMAND(cssource_perf_dashboard, "Open performance settings, history and recording")
 {
-    if (!performanceParent) { Warning("Performance UI is not initialized\n"); return; }
-    if (!performanceDashboard.Get()) performanceDashboard = new CSSourcePerformanceDashboard(performanceParent);
+    if (!performanceParent.Get()) { Warning("Performance UI is not initialized\n"); return; }
+    if (!performanceDashboard.Get()) performanceDashboard = new CSSourcePerformanceDashboard(performanceParent.Get());
     performanceDashboard->MoveToCenterOfScreen();
     performanceDashboard->DoModal();
     performanceDashboard->MoveToFront();

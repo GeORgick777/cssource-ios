@@ -142,7 +142,7 @@ struct RenderSample {
 };
 
 struct PerformancePoint {
-    double timestamp = unavailable, fps = unavailable, frameMs = unavailable;
+    double timestamp = unavailable, intervalSeconds = unavailable, fps = unavailable, frameMs = unavailable;
     double renderWallMs = unavailable, mapLoadSeconds = unavailable;
     SystemSample system;
     RenderSample metal;
@@ -166,12 +166,14 @@ public:
             seeded_ = true;
             epoch_ = observation.epoch;
             previous_ = observation.timestamp;
+            smoothMs_ = lastMs_ = unavailable;
             return;
         }
         const double elapsed = observation.timestamp - previous_;
         if (elapsed <= 0 || !std::isfinite(elapsed)) return;
         previous_ = observation.timestamp;
         const double ms = elapsed * 1000;
+        if (!std::isfinite(ms)) return;
         lastMs_ = ms;
         smoothMs_ = smoothMs_ > 0 ? smoothMs_ + .125 * (ms - smoothMs_) : ms;
         minMs_ = minMs_ > 0 ? std::min(minMs_, ms) : ms;
@@ -191,9 +193,11 @@ public:
         windowCount_ = 0;
     }
 
-    PerformancePoint sample(double timestamp, const SystemSample &system, const RenderSample &metal, double mapLoad) {
+    PerformancePoint sample(double timestamp, const SystemSample &system, const RenderSample &metal,
+                            double mapLoad, double intervalSeconds = unavailable) {
         PerformancePoint point;
         point.timestamp = timestamp;
+        point.intervalSeconds = intervalSeconds;
         if (windowCount_) {
             point.fps = 1000 * windowCount_ / windowMs_;
             point.frameMs = windowMs_ / windowCount_;
