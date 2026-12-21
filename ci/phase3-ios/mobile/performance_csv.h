@@ -15,7 +15,7 @@ struct PerformanceMetadata {
 inline void writePerformanceCsv(std::ostream &out, const PerformanceMetadata &meta, const char *utc,
                                 const PerformancePoint *rows, std::size_t count) {
     out.imbue(std::locale::classic());
-    out << "app_version,build_version,export_utc,renderer,device,ios,seconds_from_start,fps,frame_ms,render_wall_ms,"
+    out << "app_version,build_version,export_utc,renderer,device,ios,seconds_from_start,sample_interval_s,fps,frame_ms,render_wall_ms,"
            "cpu_one_core_pct,cpu_capacity_pct,cpu_user_s,cpu_system_s,threads,resident_mib,footprint_mib,virtual_mib,"
            "resident_peak_mib,physical_mib,gpu_buffer_ms_window,gpu_buffers,metal_commit_cpu_ms_window,"
            "presented_callbacks,not_displayed_callbacks,thermal_state,map_load_s\n";
@@ -38,7 +38,7 @@ inline void writePerformanceCsv(std::ostream &out, const PerformanceMetadata &me
         const auto &p = rows[i];
         text(meta.app); out << ','; text(meta.build); out << ','; text(utc);
         out << ",D3D9Metal,"; text(meta.device); out << ','; text(meta.os);
-        metric(p.timestamp - rows[0].timestamp); metric(p.fps); metric(p.frameMs); metric(p.renderWallMs);
+        metric(p.timestamp - rows[0].timestamp); metric(p.intervalSeconds); metric(p.fps); metric(p.frameMs); metric(p.renderWallMs);
         metric(p.system.cpuCorePercent); metric(p.system.cpuCapacityPercent);
         metric(p.system.userSeconds); metric(p.system.systemSeconds); metric(p.system.threads);
         metric(p.system.residentMiB); metric(p.system.footprintMiB); metric(p.system.virtualMiB);

@@ -45,6 +45,17 @@ void _Host_RunFrame_Render()
 \t\t\t_Host_RunFrame_Render();
 #endif"""),
         ),
+        "engine/sys_mainwind.cpp": (
+            (b'void CGame::AppActivate( bool fActive )\n{', b'''#if defined(IOS) && !defined(SWDS)
+extern void CSSourcePerformanceInactive();
+#endif
+
+void CGame::AppActivate( bool fActive )
+{
+#if defined(IOS) && !defined(SWDS)
+    if (!fActive) CSSourcePerformanceInactive();
+#endif'''),
+        ),
         "materialsystem/shaderapidx9/d3d9metal/host.cpp": (
             (b'bool D3D9Metal_InitHost( void )\n', b'''extern "C" void CSSourceMetalCollect(unsigned enabled);
 extern "C" unsigned long long CSSourceMetalTakeMetric(unsigned metric);
