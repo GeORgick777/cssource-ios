@@ -234,6 +234,11 @@ PY
   for binary in hl2_launcher libshaderapidx9.dylib libclient.dylib libserver.dylib Frameworks/SDL2.framework/SDL2; do
     require_arm64 "$app/$binary"
   done
+  xcrun nm -gU "$app/Frameworks/SDL2.framework/SDL2" > "$out/sdl-exports.txt"
+  for symbol in CSSourceReadSafeArea CSSourceSetTouchResetEvent; do
+    grep -Eq "[[:space:]]_${symbol}$" "$out/sdl-exports.txt" || fail "missing SDL UIKit bridge export: $symbol"
+    printf 'SDL UIKit export: %s\n' "$symbol"
+  done
   for binary in hl2_launcher libshaderapidx9.dylib; do
     build_version="$(xcrun vtool -show-build "$app/$binary")"
     printf '%s\n' "$build_version"

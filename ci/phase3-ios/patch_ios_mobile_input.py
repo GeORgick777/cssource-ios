@@ -49,7 +49,7 @@ def apply(root: Path) -> None:
     touch = "game/client/touch.cpp"
     edit("game/client/touch.h", "\tvoid ProcessEvent( touch_event_t *ev );",
          "\tvoid ProcessEvent( touch_event_t *ev );\n#if defined(IOS)\n\tvoid ResetCSSourceTouch();\n\tvoid ReleaseCSSourceButton(CTouchButton *button);\n\tfloat lastTouchX[10]{}, lastTouchY[10]{};\n#endif")
-    edit(touch, '#include "touch.h"', '#include "touch.h"\n#if defined(IOS)\n#include "c_basecombatweapon.h"\n#include "cssource_mobile_input.h"\n#include "vgui_controls/Frame.h"\n#include "vgui_controls/PHandle.h"\n#include <dlfcn.h>\n#endif')
+    edit(touch, '#include "touch.h"', '#include "touch.h"\n#if defined(IOS)\n#include "c_basecombatweapon.h"\n#include "cssource_mobile_input.h"\n#include "vgui_controls/Controls.h"\n#include "vgui_controls/Frame.h"\n#include "vgui_controls/PHandle.h"\n#include <dlfcn.h>\n#endif')
     edit(touch, "void CTouchControls::Paint()\n{", '#if defined(IOS)\n#include "cssource_touch_hud.inc"\n#endif\n\nvoid CTouchControls::Paint()\n{')
     at_start(touch, "void CTouchControls::Paint()\n{", "\tif (initialized)\n\t{\n\t\tPaintCSSourceControls();\n\t\treturn;\n\t}")
     edit(touch, "void CTouchControls::ProcessEvent(touch_event_t *ev)",
@@ -72,7 +72,7 @@ def apply(root: Path) -> None:
                    "void CTouchControls::SetFlags(const char *name, int flags)\n{",
                    "void CTouchControls::RemoveButton( const char *name )\n{"):
         at_start(touch, anchor, "\tResetCSSourceTouch();")
-    edit(touch, "\tif( touch_enable.GetBool() && touch_draw.GetBool()", "#if defined(IOS)\n\tif (!touch_enable.GetBool() || enginevgui->IsGameUIVisible() || CSSourceSettingsVisible())\n\t{\n\t\tResetCSSourceTouch();\n\t\treturn;\n\t}\n#endif\n\tif( touch_enable.GetBool() && touch_draw.GetBool()")
+    edit(touch, "\tif( touch_enable.GetBool() && touch_draw.GetBool()", "#if defined(IOS)\n\tif (!touch_enable.GetBool() || CSSourceTouchUIVisible())\n\t{\n\t\tResetCSSourceTouch();\n\t\treturn;\n\t}\n#endif\n\tif( touch_enable.GetBool() && touch_draw.GetBool()")
     edit(touch, "\t\t\t\tforward = bound( -1, f, 1 );\n\t\t\t\tside = bound( -1, s, 1 );",
          "#if defined(IOS)\n\t\t\t\tconst auto stick = cssource::radialStick(s, f);\n\t\t\t\tforward = stick.forward;\n\t\t\t\tside = stick.side;\n#else\n\t\t\t\tforward = bound( -1, f, 1 );\n\t\t\t\tside = bound( -1, s, 1 );\n#endif")
     edit(touch, "\t\t\t\tbtn->finger = ev->fingerid;\n\t\t\t\tif( btn->type == touch_move  )",
@@ -83,8 +83,8 @@ def apply(root: Path) -> None:
     edit(touch, "\t\t\t\telse if( btn->command[0] == '+' )\n\t\t\t\t{", "#if !defined(IOS)\n\t\t\t\telse if( btn->command[0] == '+' )\n\t\t\t\t{")
     edit(touch, "\t\t\t\t\tcmd[0] = '-';\n\t\t\t\t\tengine->ClientCmd_Unrestricted( cmd );\n\t\t\t\t}", "\t\t\t\t\tcmd[0] = '-';\n\t\t\t\t\tengine->ClientCmd_Unrestricted( cmd );\n\t\t\t\t}\n#endif")
     client = "game/client/cdll_client_int.cpp"
-    at_start(client, "void CHLClient::IN_TouchEvent( int type, int fingerId, int x, int y )\n{", "\tif (type == IE_CSSourceTouchReset || enginevgui->IsGameUIVisible() || CSSourceSettingsVisible())\n\t{\n\t\tgTouch.ResetCSSourceTouch();\n\t\treturn;\n\t}")
-    at_start(client, "void CHLClient::LevelShutdown( void )\n{", "\tgTouch.ResetCSSourceTouch();")
+    at_start(client, "void CHLClient::IN_TouchEvent( int type, int fingerId, int x, int y )\n{", "\tif (type == IE_CSSourceTouchReset || CSSourceTouchUIVisible())\n\t{\n\t\tgTouch.ResetCSSourceTouch();\n\t\treturn;\n\t}")
+    at_start(client, "void CHLClient::LevelShutdown( void )\n{", "\tCSSourceCloseSettings();\n\tgTouch.ResetCSSourceTouch();")
     edit(client, "\tif( type == IE_FingerMotion )\n\t\tinputsystem->GetTouchAccumulators( fingerId, ev.dx, ev.dy );", "#if !defined(IOS)\n\tif( type == IE_FingerMotion )\n\t\tinputsystem->GetTouchAccumulators( fingerId, ev.dx, ev.dy );\n#endif")
     edit(touch, "void CTouchControls::Init()\n{", "#if defined(IOS)\nstatic void CSSourceInstallCrouchCallback();\n#endif\n\nvoid CTouchControls::Init()\n{")
     edit(touch, "\tinitialized = true;\n}", "\tinitialized = true;\n#if defined(IOS)\n\tCSSourceInstallCrouchCallback();\n#endif\n}")
@@ -98,10 +98,11 @@ def apply(root: Path) -> None:
         edit(touch, "\n" + menu, "\n" + menu + "\n#endif")
     edit("game/client/touch.h", "class CTouchControls\n{", "class CCommand;\n\nclass CTouchControls\n{")
     edit("game/client/touch.h", "\tvoid ResetCSSourceTouch();", "\tvoid AddCSSourceDefaults();\n\tvoid PaintCSSourceControls();\n\tvoid ConfigureCSSourceButton(const CCommand &args);\n\tvoid ScaleCSSourceButtons(float scale);\n\tvoid ResetCSSourceTouch();")
-    edit("game/client/touch.h", "extern CTouchControls gTouch;", "#if defined(IOS)\nbool CSSourceSettingsVisible();\n#endif\nextern CTouchControls gTouch;")
+    edit("game/client/touch.h", "extern CTouchControls gTouch;", "#if defined(IOS)\nbool CSSourceTouchUIVisible();\nvoid CSSourceCloseSettings();\n#endif\nextern CTouchControls gTouch;")
     look = "game/client/in_touch.cpp"
     edit(look, 'ConVar touch_reverse(', '#if defined(IOS)\nstatic ConVar cssource_touch_invert_x("cssource_touch_invert_x", "0", FCVAR_ARCHIVE);\nstatic ConVar cssource_touch_invert_y("cssource_touch_invert_y", "0", FCVAR_ARCHIVE);\n#endif\nConVar touch_reverse(')
     at_start(look, "void CInput::TouchScale( float &dx, float &dy )\n{", "\tif (cssource_touch_invert_x.GetBool()) dx = -dx;\n\tif (cssource_touch_invert_y.GetBool()) dy = -dy;")
+    at_start(look, "void CInput::TouchMove( CUserCmd *cmd )\n{", "\tif (CSSourceTouchUIVisible())\n\t{\n\t\tgTouch.ResetCSSourceTouch();\n\t\treturn;\n\t}")
     edit(touch, '\nConVar touch_config_file( "touch_config_file", "touch.cfg", FCVAR_ARCHIVE, "current touch profile file" );',
          '\n#if defined(IOS)\nConVar touch_config_file( "touch_config_file", "touch_cssource.cfg", FCVAR_ARCHIVE, "current touch profile file" );\n#else\nConVar touch_config_file( "touch_config_file", "touch.cfg", FCVAR_ARCHIVE, "current touch profile file" );\n#endif')
     edit(touch, '\tif( !filesystem->FileExists(buf) )\n\t{', '\tif( IsIOS() || !filesystem->FileExists(buf) )\n\t{')

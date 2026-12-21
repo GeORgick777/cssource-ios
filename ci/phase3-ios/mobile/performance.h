@@ -36,6 +36,8 @@ struct PerformancePoint {
 class Performance {
 public:
     void endFrame(double timestamp, double renderMs) {
+        if (!std::isfinite(timestamp) || !std::isfinite(renderMs) || renderMs < 0)
+            return;
         ++frames;
         if (last_ >= 0 && timestamp > last_) {
             const double ms = (timestamp - last_) * 1000;
@@ -77,6 +79,7 @@ public:
     void reset() { *this = Performance{}; }
 
     double meanFps() const { return totalMs_ > 0 ? 1000 * intervals_ / totalMs_ : 0; }
+    double meanFrameMs() const { return intervals_ ? totalMs_ / intervals_ : 0; }
     double elapsedSeconds() const { return totalMs_ / 1000; }
 
     unsigned long long frames = 0;

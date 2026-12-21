@@ -17,8 +17,8 @@ public:
             {"Graphs on/off", "cssource_perf graphs"}, {"Reset performance", "cssource_perf reset"},
             {"Crouch hold/toggle", "crouch"}, {"Invert horizontal", "invertx"},
             {"Invert vertical", "inverty"}, {"Layout editor", "touch_enableedit"},
-            {"Restore layout", "touch_loaddefaults"}, {"Show/Hide Scope", "scope"},
-            {"Show/Hide Buy", "buy"}, {"Show/Hide Alt fire", "attack2"},
+            {"Restore layout", "touch_loaddefaults"}, {"Toggle selected control", "toggle_last"},
+            {"Previous control", "previous"}, {"Next control", "next"},
             {"Yaw +", "yawup"}, {"Yaw -", "yawdown"},
             {"Pitch +", "pitchup"}, {"Pitch -", "pitchdown"},
             {"Opacity +", "alphaup"}, {"Opacity -", "alphadown"},
@@ -31,6 +31,10 @@ public:
             button->SetCommand(entries[i][1]);
             button->AddActionSignalTarget(this);
         }
+        controls_ = new vgui::Label(this, "ControlSelection", "Control: attack");
+        controls_->SetBounds(11, 331, 452, 20);
+        SetTall(364);
+        UpdateControlLabel();
     }
 
     void OnCommand(const char *command) override
@@ -47,15 +51,23 @@ public:
         else if (!Q_stricmp(command, "alphadown")) Adjust("cssource_touch_opacity", -.1f, .15f, 1);
         else if (!Q_stricmp(command, "scaleup")) gTouch.ScaleCSSourceButtons(1.1f);
         else if (!Q_stricmp(command, "scaledown")) gTouch.ScaleCSSourceButtons(.91f);
-        else if (!Q_stricmp(command, "scope") || !Q_stricmp(command, "buy") || !Q_stricmp(command, "attack2"))
+        else if (!Q_stricmp(command, "previous") || !Q_stricmp(command, "next"))
         {
-            const auto *button = gTouch.FindButton(command);
+            const int count = ARRAYSIZE(names_);
+            selected_ = (selected_ + count + (!Q_stricmp(command, "next") ? 1 : -1)) % count;
+            UpdateControlLabel();
+        }
+        else if (!Q_stricmp(command, "toggle_last"))
+        {
+            const char *name = names_[selected_];
+            const auto *button = gTouch.FindButton(name);
             if (button)
             {
-                if (button->flags & TOUCH_FL_HIDE) gTouch.ShowButton(command);
-                else gTouch.HideButton(command);
+                if (button->flags & TOUCH_FL_HIDE) gTouch.ShowButton(name);
+                else gTouch.HideButton(name);
                 gTouch.WriteConfig();
             }
+            UpdateControlLabel();
         }
         else if (!Q_strnicmp(command, "cssource_perf ", 14) || !Q_stricmp(command, "touch_loaddefaults"))
             engine->ClientCmd_Unrestricted(command);
@@ -68,6 +80,20 @@ public:
     }
 
 private:
+    void UpdateControlLabel()
+    {
+        const char *name = names_[selected_];
+        const auto *button = gTouch.FindButton(name);
+        char text[80];
+        Q_snprintf(text, sizeof text, "Control: %s (%s)", name,
+                   !button ? "not in layout" : button->flags & TOUCH_FL_HIDE ? "hidden" : "shown");
+        controls_->SetText(text);
+    }
+    const char *const names_[12] = {"attack", "attack2", "reload", "scope", "invprev", "invnext",
+                                    "jump", "duck", "use", "menu", "buy", "move"};
+    int selected_ = 0;
+    vgui::Label *controls_;
+
     static void Toggle(const char *name)
     {
         ConVarRef value(name);
@@ -91,12 +117,27 @@ bool CSSourceSettingsVisible()
     return frame && frame->IsVisible();
 }
 
+bool CSSourceTouchUIVisible()
+{
+    return enginevgui->IsGameUIVisible() || CSSourceSettingsVisible() ||
+        vgui::input()->GetAppModalSurface() || vgui::surface()->IsCursorVisible();
+}
+
 CON_COMMAND(cssource_mobile_settings, "Open mobile input and performance settings")
 {
     if (!cssourceSettings.Get())
+    {
         cssourceSettings = new CSSourceMobileSettings;
+        cssourceSettings->SetParent(enginevgui->GetPanel(PANEL_CLIENTDLL));
+    }
     gTouch.ResetCSSourceTouch();
     cssourceSettings->MoveToCenterOfScreen();
     cssourceSettings->Activate();
     cssourceSettings->MoveToFront();
+}
+
+void CSSourceCloseSettings()
+{
+    if (auto *frame = cssourceSettings.Get())
+        frame->Close();
 }
