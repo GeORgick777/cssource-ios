@@ -9,6 +9,13 @@ ASSETS = Path(__file__).resolve().parent / "mobile"
 
 def apply(root: Path) -> None:
     edits = {
+        "launcher_main/ios/Launchdiag.m": (
+            (b'#include <limits.h>', b'#include <limits.h>\n#include "cssource_launcher_performance.inc"'),
+            (b'[argstitle setText:@"Command-line arguments:"];',
+             b'[argstitle setText:@"Launch arguments; perf on"];'),
+            (b'NSArray *argv = [ args.text componentsSeparatedByString:@" " ];',
+             b'NSArray *argv = CSSourceLauncherArguments(args.text);'),
+        ),
         "engine/host.cpp": (
             (b'#include "sys_mainwind.h"', b'''#include "sys_mainwind.h"
 #if defined(IOS) && !defined(SWDS)
@@ -85,14 +92,9 @@ void CEngineVGui::Paint( PaintMode_t mode )"""),
                 raise ValueError(f"{path}: missing or ambiguous performance anchor: {original!r}")
             source = source.replace(original, replacement, 1)
         files[target] = source
-    launcher = root / "launcher_main/ios/Launchdiag.m"
-    source = launcher.read_bytes()
-    old = b'[argstitle setText:@"Command-line arguments:"];'
-    new = b'[argstitle setText:@"Launch console (use -cssource-perf)"];'
-    if source.count(new) != 1:
-        if source.count(old) != 1:
-            raise ValueError("Launchdiag.m: launch console anchor not found")
-        files[launcher] = source.replace(old, new, 1)
+    files[root / "launcher_main/ios/cssource_launcher_performance.inc"] = (
+        ASSETS / "launcher_performance.inc"
+    ).read_bytes()
     host = root / "engine/host.cpp"
     host_source = files[host]
     includes = b'#if defined(IOS) && !defined(SWDS)\n#include <mach/mach.h>\n#include <sys/resource.h>\n#include "cssource_performance.h"\n#endif\n\n'

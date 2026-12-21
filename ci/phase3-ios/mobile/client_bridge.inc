@@ -19,16 +19,20 @@ static void CSSourcePressButton(CTouchButton *button)
 {
     if (!Q_stricmp(button->command, "cssource_scope") || !Q_stricmp(button->command, "+zoom"))
     {
-        auto *player = C_BasePlayer::GetLocalPlayer();
-        auto *weapon = player ? player->GetActiveWeapon() : NULL;
+        auto *player = C_CSPlayer::GetLocalCSPlayer();
+        auto *weapon = player ? player->GetActiveCSWeapon() : NULL;
         if (!weapon)
             return;
-        const char *name = weapon->GetClassname();
         // CS:S changes optical zoom in SecondaryAttack, not IN_ZOOM.
-        if (!Q_stricmp(name, "weapon_awp") || !Q_stricmp(name, "weapon_scout") ||
-            !Q_stricmp(name, "weapon_g3sg1") || !Q_stricmp(name, "weapon_sg550") ||
-            !Q_stricmp(name, "weapon_aug") || !Q_stricmp(name, "weapon_sg552"))
-            engine->ClientCmd_Unrestricted("+attack2 -3; -attack2 -3");
+        switch (weapon->GetWeaponID())
+        {
+            case WEAPON_AWP: case WEAPON_SCOUT: case WEAPON_G3SG1:
+            case WEAPON_SG550: case WEAPON_AUG: case WEAPON_SG552:
+                engine->ClientCmd_Unrestricted("+attack2 -3; -attack2 -3");
+                break;
+            default:
+                break;
+        }
         return;
     }
     if (cssource_touch_crouch_toggle.GetBool() && !Q_stricmp(button->command, "+duck"))

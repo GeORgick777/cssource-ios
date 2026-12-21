@@ -42,3 +42,4 @@ class MobilePatchTest(unittest.TestCase):
             self.assertIn(b"PollCSSourceTouch();", snapshot[root / "inputsystem/inputsystem.cpp"])
             self.assertIn(b"IE_CSSourceTouchReset", snapshot[root / "game/client/cdll_client_int.cpp"])
             self.assertIn(b"CSSourcePerfRender(_Host_RunFrame_Render);", snapshot[root / "engine/host.cpp"])
+            self.assertIn(b"CSSourceLauncherArguments(args.text)", snapshot[root / "launcher_main/ios/Launchdiag.m"])

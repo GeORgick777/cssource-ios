@@ -56,7 +56,7 @@ def apply(root: Path) -> None:
     touch = "game/client/touch.cpp"
     edit("game/client/touch.h", "\tvoid ProcessEvent( touch_event_t *ev );",
          "\tvoid ProcessEvent( touch_event_t *ev );\n#if defined(IOS)\n\tvoid ResetCSSourceTouch();\n\tvoid ReleaseCSSourceButton(CTouchButton *button);\n\tfloat lastTouchX[10]{}, lastTouchY[10]{};\n#endif")
-    edit(touch, '#include "touch.h"', '#include "touch.h"\n#if defined(IOS)\n#include "c_basecombatweapon.h"\n#include "cssource_mobile_input.h"\n#include "vgui_controls/Controls.h"\n#include "vgui_controls/Frame.h"\n#include "vgui_controls/PHandle.h"\n#include <dlfcn.h>\n#endif')
+    edit(touch, '#include "touch.h"', '#include "touch.h"\n#if defined(IOS)\n#include "cstrike/c_cs_player.h"\n#include "cssource_mobile_input.h"\n#include "vgui_controls/Controls.h"\n#include "vgui_controls/Frame.h"\n#include "vgui_controls/PHandle.h"\n#include <dlfcn.h>\n#endif')
     edit(touch, "void CTouchControls::Paint()\n{", '#if defined(IOS)\n#include "cssource_touch_hud.inc"\n#endif\n\nvoid CTouchControls::Paint()\n{')
     at_start(touch, "void CTouchControls::Paint()\n{", "\tif (initialized)\n\t{\n\t\tPaintCSSourceControls();\n\t\treturn;\n\t}")
     edit(touch, "void CTouchControls::ProcessEvent(touch_event_t *ev)",
