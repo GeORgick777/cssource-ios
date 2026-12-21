@@ -3,6 +3,19 @@ namespace {
 cssource::TouchBuffer cssourceTouchBuffer;
 cssource::FingerSlots<TOUCH_FINGER_MAX_COUNT> cssourceFingerSlots;
 std::mutex cssourceTouchMutex;
+Uint32 cssourceResetEvent = 0;
+
+void CSSourceConfigureResetEvent()
+{
+    using SetEvent = void (*)(Uint32);
+    const auto set = reinterpret_cast<SetEvent>(dlsym(RTLD_DEFAULT, "CSSourceSetTouchResetEvent"));
+    if (set)
+    {
+        const Uint32 type = SDL_RegisterEvents(1);
+        cssourceResetEvent = type == Uint32(-1) ? 0 : type;
+        set(cssourceResetEvent);
+    }
+}
 
 int CSSourceTouchWatch(void *, SDL_Event *event)
 {
@@ -38,7 +51,10 @@ int CSSourceTouchWatch(void *, SDL_Event *event)
                 return 1;
             break;
         default:
-            return 1;
+            if (!cssourceResetEvent || event->type != cssourceResetEvent)
+                return 1;
+            sample.kind = TouchKind::Reset;
+            break;
     }
     const std::lock_guard<std::mutex> lock(cssourceTouchMutex);
     cssourceTouchBuffer.push(sample);

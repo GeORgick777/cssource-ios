@@ -46,7 +46,8 @@ PYYAML_STEP = "Install the YAML parser the workflow tests read the workflows wit
 FETCH_STEP = "Fetch the pinned upstream and thirdparty sources the tests read"
 FETCH_METAL_STEP = "Fetch pinned mtld3d sources for patch tests"
 TESTS_STEP = "Run the unit tests of ci/phase3-ios"
-STEPS = (CHECKOUT_STEP, PYTHON_STEP, PYYAML_STEP, FETCH_STEP, FETCH_METAL_STEP, TESTS_STEP)
+MOBILE_STEP = "Run mobile input and performance C++ tests"
+STEPS = (CHECKOUT_STEP, PYTHON_STEP, PYYAML_STEP, FETCH_STEP, FETCH_METAL_STEP, TESTS_STEP, MOBILE_STEP)
 # A push that changes the workflow or anything in the directory of the tests runs them.
 OWN_PATHS = (".github/workflows/ios-phase3-unit-tests.yml", "ci/phase3-ios/**")
 # The files the tests read outside their directory: the renderer workflow, whose text

@@ -106,7 +106,7 @@ CON_COMMAND(cssource_perf, "Performance monitoring: on/off, overlay [on/off], gr
 void CSSourcePerfRender(void (*render)())
 {
     CSSourcePerfLaunchOptions();
-    if (!cssource_perf_enable.GetBool() || !game->IsActiveApp())
+    if (!cssource_perf_enable.GetBool() || (game && !game->IsActiveApp()))
     {
         if (cssourceWasCollecting)
         {
