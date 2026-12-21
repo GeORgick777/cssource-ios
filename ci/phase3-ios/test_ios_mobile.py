@@ -46,3 +46,6 @@ class MobilePatchTest(unittest.TestCase):
             self.assertIn(b"IE_CSSourceTouchReset", snapshot[root / "game/client/cdll_client_int.cpp"])
             self.assertIn(b"CSSourcePerfRender(_Host_RunFrame_Render);", snapshot[root / "engine/host.cpp"])
             self.assertIn(b"CSSourceLauncherArguments(args.text)", snapshot[root / "launcher_main/ios/Launchdiag.m"])
+            self.assertIn(b"CSSourceUpdatePerformancePanels(panel)", snapshot[root / "engine/vgui_baseui_interface.cpp"])
+            self.assertIn(b'"cssource_perf_dashboard"', snapshot[root / "game/client/cssource_touch_settings.inc"])
+            self.assertIn(b"CSSourcePerformanceThermalState", snapshot[root / "thirdparty" / sdl_view.parent / "cssource_performance_apple.inc"])

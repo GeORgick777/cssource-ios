@@ -16,6 +16,18 @@ def apply(root: Path) -> None:
             (b'NSArray *argv = [ args.text componentsSeparatedByString:@" " ];',
              b'NSArray *argv = CSSourceLauncherArguments(args.text);'),
         ),
+        "thirdparty/SDL-src/src/video/uikit/SDL_uikitview.m": (
+            (b'#include "cssource_safe_area.inc"', b'#include "cssource_safe_area.inc"\n#include "cssource_performance_apple.inc"'),
+        ),
+        "game/client/cssource_touch_settings.inc": (
+            (b'{"Reset performance", "cssource_perf reset"}', b'{"Performance Dashboard", "cssource_perf_dashboard"}'),
+            (b'        else if (!Q_strnicmp(command, "cssource_perf ", 14)', b'''        else if (!Q_stricmp(command, "cssource_perf_dashboard"))
+        {
+            Close();
+            engine->ClientCmd_Unrestricted(command);
+        }
+        else if (!Q_strnicmp(command, "cssource_perf ", 14)'''),
+        ),
         "engine/host.cpp": (
             (b'#include "sys_mainwind.h"', b'''#include "sys_mainwind.h"
 #if defined(IOS) && !defined(SWDS)
@@ -35,14 +47,14 @@ void _Host_RunFrame_Render()
         ),
         "materialsystem/shaderapidx9/d3d9metal/host.cpp": (
             (b'bool D3D9Metal_InitHost( void )\n', b'''extern "C" void CSSourceMetalCollect(unsigned enabled);
-extern "C" unsigned long long CSSourceMetalTakeNanos();
+extern "C" unsigned long long CSSourceMetalTakeMetric(unsigned metric);
 
 // Keep the Rust entry points from the static archive in the shader module.
 extern "C" __attribute__((visibility("default")))
 unsigned long long CSSourceMetalPerf(unsigned command)
 {
-    if (command == 2)
-        return CSSourceMetalTakeNanos();
+    if (command >= 2)
+        return CSSourceMetalTakeMetric(command);
     CSSourceMetalCollect(command);
     return 0;
 }
@@ -56,44 +68,18 @@ bool D3D9Metal_InitHost( void )
 #include "VGuiMatSurface/IMatSystemSurface.h"
 #include "vgui/IScheme.h"
 #include "vgui_controls/PHandle.h"
+#include "vgui_controls/Frame.h"
+#include "vgui_controls/Button.h"
 #include "cssource_performance.h"
+#include "cssource_performance_worker.h"
 #endif'''),
             (b"void CEngineVGui::Paint( PaintMode_t mode )", b"""#if defined(IOS) && !defined(SWDS)
 #include "cssource_performance_overlay.inc"
-extern bool CSSourcePerfOverlayVisible();
-
-class CSSourcePerfPanel : public vgui::Panel
-{
-public:
-    explicit CSSourcePerfPanel(vgui::Panel *parent) : vgui::Panel(parent, "CSSourcePerformance")
-    {
-        SetMouseInputEnabled(false);
-        SetKeyBoardInputEnabled(false);
-        SetPaintBackgroundEnabled(false);
-        SetZPos(151);
-        SetVisible(false);
-    }
-    void Paint() override
-    {
-        auto *scheme = vgui::scheme()->GetIScheme(GetScheme());
-        if (scheme)
-            CSSourceDrawPerformance(scheme->GetFont("DefaultFixedDropShadow", false));
-    }
-};
 #endif
 
 void CEngineVGui::Paint( PaintMode_t mode )"""),
             (b"\tpanel->Repaint();", b"""#if defined(IOS) && !defined(SWDS)
-\tstatic vgui::DHANDLE<CSSourcePerfPanel> perfPanel;
-\tif (!perfPanel.Get() && CSSourcePerfOverlayVisible())
-\t\tperfPanel = new CSSourcePerfPanel(panel);
-\tif (auto *overlay = perfPanel.Get())
-\t{
-\t\toverlay->SetVisible(CSSourcePerfOverlayVisible());
-\t\tint width, height;
-\t\tpanel->GetSize(width, height);
-\t\toverlay->SetBounds(0, 0, width, height);
-\t}
+\tCSSourceUpdatePerformancePanels(panel);
 #endif
 \tpanel->Repaint();"""),
         ),
@@ -114,10 +100,31 @@ void CEngineVGui::Paint( PaintMode_t mode )"""),
     ).read_bytes()
     host = root / "engine/host.cpp"
     host_source = files[host]
-    includes = b'#if defined(IOS) && !defined(SWDS)\n#include <dlfcn.h>\n#include <mach/mach.h>\n#include <sys/resource.h>\n#include "cssource_performance.h"\n#endif\n\n'
+    includes = b'''#if defined(IOS) && !defined(SWDS)
+#include <dlfcn.h>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/sysctl.h>
+#include <unistd.h>
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <sstream>
+#include "cssource_performance.h"
+#include "cssource_performance_worker.h"
+#include "cssource_performance_csv.h"
+#endif
+
+'''
     if includes not in host_source:
         files[host] = includes + host_source
-    for name in ("performance.h", "performance_engine.inc", "performance_overlay.inc"):
+    files[root / "thirdparty/SDL-src/src/video/uikit/cssource_performance_apple.inc"] = (
+        ASSETS / "performance_apple.inc"
+    ).read_bytes()
+    for name in ("performance.h", "performance_worker.h", "performance_csv.h", "performance_engine.inc", "performance_overlay.inc"):
         files[root / "engine" / f"cssource_{name}"] = (ASSETS / name).read_bytes()
     for target, contents in files.items():
         target.write_bytes(contents)

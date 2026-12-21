@@ -189,7 +189,7 @@ GPU_EDITS = (
     (
         "unix/unix/src/metal/gpu_time.rs",
         b"/// One role's sums since the last drain.\n",
-        b"#[cfg(target_os = \"ios\")]\nmod cssource_gpu_metrics;\n\n/// One role's sums since the last drain.\n",
+        b"#[cfg(target_os = \"ios\")]\npub(super) mod cssource_gpu_metrics;\n\n/// One role's sums since the last drain.\n",
     ),
     (
         "unix/unix/src/metal/gpu_time.rs",
@@ -198,6 +198,24 @@ GPU_EDITS = (
         cssource_gpu_metrics::record(|| cb.GPUStartTime(), || cb.GPUEndTime());
         if !perf_enabled() {
 """,
+    ),
+    (
+        "unix/unix/src/metal/command.rs",
+        b"    cb.commit();\n}\n\n/// Put `cb` into the in-flight map",
+        b'''    #[cfg(target_os = "ios")]
+    super::gpu_time::cssource_gpu_metrics::commit(|| cb.commit());
+    #[cfg(not(target_os = "ios"))]
+    cb.commit();
+}
+
+/// Put `cb` into the in-flight map''',
+    ),
+    (
+        "unix/unix/src/metal/presenter.rs",
+        b"                count_paced_present(att, displayed);",
+        b'''                #[cfg(target_os = "ios")]
+                super::gpu_time::cssource_gpu_metrics::presented(displayed);
+                count_paced_present(att, displayed);''',
     ),
 )
 

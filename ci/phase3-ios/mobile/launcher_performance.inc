@@ -19,17 +19,16 @@ static NSArray *CSSourceLauncherArguments(NSString *text)
                 [result addObjectsFromArray:words];
             continue;
         }
-        NSString *action = [words count] > 1 ? words[1] : @"status";
-        BOOL display = [action isEqualToString:@"overlay"] || [action isEqualToString:@"graphs"];
-        BOOL simple = [action isEqualToString:@"on"] || [action isEqualToString:@"off"] ||
-                      [action isEqualToString:@"status"] || [action isEqualToString:@"reset"];
-        if ((display || simple) && [words count] <= 2) {
+        NSString *action = [words count] > 1 ? words[1] : @"help";
+        NSCharacterSet *invalid = [[NSCharacterSet alphanumericCharacterSet] invertedSet];
+        if ([words count] > 3 || [action length] > 20 || [action rangeOfCharacterFromSet:invalid].location != NSNotFound) {
+            NSLog(@"Usage: perf [action] [value]; see perf help in the Source console");
+        } else if ([words count] <= 2) {
             [result addObject:[@"-cssource-perf-command=" stringByAppendingString:action]];
-        } else if (display && [words count] == 3 &&
-                   ([words[2] isEqualToString:@"on"] || [words[2] isEqualToString:@"off"])) {
+        } else if ([words[2] length] <= 20 && [words[2] rangeOfCharacterFromSet:invalid].location == NSNotFound) {
             [result addObject:[NSString stringWithFormat:@"-cssource-perf-command=%@,%@", action, words[2]]];
         } else {
-            NSLog(@"Usage: perf on|off|status|reset|overlay [on|off]|graphs [on|off]");
+            NSLog(@"Invalid perf argument; see perf help in the Source console");
         }
     }
     return result;

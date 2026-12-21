@@ -235,7 +235,7 @@ PY
     require_arm64 "$app/$binary"
   done
   xcrun nm -gU "$app/Frameworks/SDL2.framework/SDL2" > "$out/sdl-exports.txt"
-  for symbol in CSSourceReadSafeArea CSSourceSetTouchResetEvent; do
+  for symbol in CSSourceReadSafeArea CSSourceSetTouchResetEvent CSSourcePerformanceThermalState CSSourcePerformanceBundleVersion; do
     grep -Eq "[[:space:]]_${symbol}$" "$out/sdl-exports.txt" || fail "missing SDL UIKit bridge export: $symbol"
     printf 'SDL UIKit export: %s\n' "$symbol"
   done
