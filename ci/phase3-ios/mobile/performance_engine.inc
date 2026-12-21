@@ -7,6 +7,9 @@ ConVar cssource_perf_graphs("cssource_perf_graphs", "0", FCVAR_ARCHIVE);
 double cssourceLastCPU = -1;
 double cssourceLastCPUSample = -1;
 bool cssourceWasCollecting = false;
+void CSSourcePerfReset();
+void CSSourcePerfStatus();
+bool CSSourcePerfApply(const char *action, const char *value);
 
 void CSSourcePerfLaunchOptions()
 {
@@ -22,6 +25,19 @@ void CSSourcePerfLaunchOptions()
         cssource_perf_overlay.SetValue(1);
     if (CommandLine()->FindParm("-cssource-perf-graphs"))
         cssource_perf_graphs.SetValue(1);
+    const char prefix[] = "-cssource-perf-command=";
+    for (int i = 1; i < CommandLine()->ParmCount(); ++i)
+    {
+        const char *argument = CommandLine()->GetParm(i);
+        if (!argument || Q_strnicmp(argument, prefix, sizeof(prefix) - 1))
+            continue;
+        char command[32];
+        Q_strncpy(command, argument + sizeof(prefix) - 1, sizeof command);
+        char *value = strchr(command, ',');
+        if (value) *value++ = 0;
+        if (CSSourcePerfApply(command, value ? value : ""))
+            CSSourcePerfStatus();
+    }
 }
 
 void CSSourcePerfSample(double now)
@@ -63,9 +79,9 @@ bool CSSourcePerfOverlayVisible()
     return cssource_perf_overlay.GetBool();
 }
 
-CON_COMMAND(cssource_perf, "Performance monitoring: on/off, overlay [on/off], graphs [on/off], reset, status")
+namespace {
+bool CSSourcePerfApply(const char *action, const char *value)
 {
-    const char *action = args.Arg(1);
     if (!Q_stricmp(action, "on") || !Q_stricmp(action, "off"))
         cssource_perf_enable.SetValue(!Q_stricmp(action, "on") ? 1 : 0);
     else if (!Q_stricmp(action, "reset"))
@@ -73,21 +89,20 @@ CON_COMMAND(cssource_perf, "Performance monitoring: on/off, overlay [on/off], gr
     else if (!Q_stricmp(action, "overlay") || !Q_stricmp(action, "graphs"))
     {
         ConVar &setting = !Q_stricmp(action, "overlay") ? cssource_perf_overlay : cssource_perf_graphs;
-        if (args.ArgC() == 2)
+        if (!value[0])
             setting.SetValue(setting.GetBool() ? 0 : 1);
-        else if (!Q_stricmp(args.Arg(2), "on") || !Q_stricmp(args.Arg(2), "off"))
-            setting.SetValue(!Q_stricmp(args.Arg(2), "on") ? 1 : 0);
+        else if (!Q_stricmp(value, "on") || !Q_stricmp(value, "off"))
+            setting.SetValue(!Q_stricmp(value, "on") ? 1 : 0);
         else
-        {
-            Msg("Usage: cssource_perf %s [on|off]\n", action);
-            return;
-        }
+            return false;
     }
-    else if (args.ArgC() != 1 && Q_stricmp(action, "status"))
-    {
-        Msg("Usage: cssource_perf <on|off|overlay [on|off]|graphs [on|off]|reset|status>\n");
-        return;
-    }
+    else if (action[0] && Q_stricmp(action, "status"))
+        return false;
+    return true;
+}
+
+void CSSourcePerfStatus()
+{
     ConVarRef mapLoad("dev_loadtime_map_elapsed");
     Msg("Performance: collecting=%d overlay=%d graphs=%d frames=%llu mean=%.1f FPS / %.2f ms range=%.1f..%.1f peak=%.2f ms measured=%.1f s\n",
         cssource_perf_enable.GetBool(), cssource_perf_overlay.GetBool(), cssource_perf_graphs.GetBool(),
@@ -101,6 +116,15 @@ CON_COMMAND(cssource_perf, "Performance monitoring: on/off, overlay [on/off], gr
         Msg("Latest: %.1f FPS %.2f ms, render CPU wall %.2f ms, CPU %.1f%%, footprint %.1f MiB (-1 = unavailable); GPU utilization unavailable\n",
             point.fps, point.meanFrameMs, point.renderCpuMs, point.cpuPercent, point.footprintMiB);
     }
+}
+} // namespace
+
+CON_COMMAND(cssource_perf, "Performance monitoring: on/off, overlay [on/off], graphs [on/off], reset, status")
+{
+    if (CSSourcePerfApply(args.Arg(1), args.Arg(2)))
+        CSSourcePerfStatus();
+    else
+        Msg("Usage: cssource_perf <on|off|overlay [on|off]|graphs [on|off]|reset|status>\n");
 }
 
 void CSSourcePerfRender(void (*render)())
