@@ -8,11 +8,6 @@ on:
       - "ci/phase3-ios/**"
       - "ios/**"
       - "ios/CSSourceIOS.xcodeproj/**"
-      - "docs/PHASE_3_RESULTS.md"
-      - "docs/DEPENDENCY_STATUS.md"
-      - "docs/MILESTONE_1_RESULTS.md"
-      - "docs/MILESTONE_1B_RENDERER_BRINGUP.md"
-      - "docs/ADR/0006-ios-renderer-backend.md"
       - "ci/phase3-ios/audit_renderer_backend.py"
 
 # This job and the Milestone 1B renderer job (ios-milestone1b-renderer.yml) are both
