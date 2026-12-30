@@ -12,6 +12,11 @@ The registry of the external components -- origin, version, license, the files
 taken over, the changes, the notices and the terms of distribution -- is kept
 in docs/LEGAL_AND_LICENSES.md.
 
+The iOS engine binary includes IJG libjpeg: this software is based in part on the work of the Independent JPEG Group.
+The iOS engine binary also includes SDL2 and other external components described
+in the registry. This notice does not grant a license to Valve engine or game
+code, third-party physics code, or Counter-Strike: Source assets.
+
 When the engine is built with the D3D9METAL profile, it links libd3d9metal.a,
 built from commit 101f37d3d45c760e95e20176f758b9d309c23885 of kanapitsas/mtld3d,
 a fork of athei/mtld3d by Alexander Theissen (zlib license). The notice of the

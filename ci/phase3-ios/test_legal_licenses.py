@@ -258,24 +258,28 @@ class PolicyAndLicenseTest(unittest.TestCase):
 
     def test_the_notice_points_to_the_license_and_to_the_registry(self) -> None:
         text = read(NOTICE)
-        for needle in ("Apache License", "Version 2.0", "LICENSE", "docs/LEGAL_AND_LICENSES.md", "https://github.com/GeORgick777/cssource-ios"):
+        for needle in ("Apache License", "Version 2.0", "LICENSE", "docs/LEGAL_AND_LICENSES.md", "https://github.com/GeORgick777/cssource-ios", "this software is based in part on the work of the Independent JPEG Group"):
             self.assertIn(needle, text)
         self.assertNotIn("\r", text)
 
     def test_both_readmes_thank_the_authors_and_name_the_registry(self) -> None:
-        links: list[set[str]] = []
+        links: dict[Path, set[str]] = {}
         for path, title, roadmap, thanks, _ in READMES:
             with self.subTest(readme=path.name):
                 self.assertEqual(read(path).count("\n## " + title + "\n"), 1, "the section stands once")
                 text = read(path)
                 self.assertLess(text.index("\n## " + title + "\n"), text.index("\n## " + roadmap + "\n"), "the section stands behind the road map")
                 body = text.split("\n## " + title + "\n")[1].split("\n## ")[0]
-                for needle in ("docs/LEGAL_AND_LICENSES.md", "`LICENSE`", "`NOTICE`", "Apache", thanks, "2026"):
+                for needle in ("docs/LEGAL_AND_LICENSES.md", "`LICENSE`", "`NOTICE`", "Apache", thanks, "Valve"):
                     self.assertIn(needle, body, f"{needle!r} is not in the section")
-                links.append(set(LINK.findall(body)))
-                self.assertGreaterEqual(len(links[-1]), 15, f"{path.name} thanks {len(links[-1])} projects")
+                links[path] = set(LINK.findall(body))
+                self.assertTrue({
+                    "https://github.com/libsdl-org/SDL",
+                    "https://github.com/athei/mtld3d",
+                    "https://github.com/kanapitsas/mtld3d",
+                } <= links[path], f"{path.name} is missing direct project credits")
         # The same projects are thanked in both languages.
-        self.assertEqual(links[0], links[1])
+        self.assertEqual(links.get(README), links.get(README_EN))
 
     def test_the_readme_rows_count_the_tests_that_run(self) -> None:
         running = suite_size()

@@ -303,7 +303,7 @@ SHA-256 текста политики (UTF-8, LF): `1f12fefa37068c20c72c8fddfe43
 | Название | Фреймворки Apple SDK (UIKit, Foundation, OpenGLES, Metal и другие) |
 | URL | https://developer.apple.com/support/terms/ |
 | Автор | Apple Inc. |
-| Commit / release | Xcode 16.4, iPhoneOS SDK 18.5 образа `macos-15`; состав образа меняет GitHub |
+| Commit / release | Xcode и iPhoneOS SDK 26.5 в проверенном кандидате 3.0.5; версии зависят от сборочного окружения |
 | Лицензия | лицензия Apple SDK (проприетарная, входит в Xcode) |
 | Используемые компоненты | линковка приложения и библиотек движка |
 | Перенесённые файлы | 0 |
@@ -352,6 +352,22 @@ SHA-256 текста политики (UTF-8, LF): `1f12fefa37068c20c72c8fddfe43
 `patch_devshot_local_player.py`, `patch_ios_angle_bundle_load.py`, `patch_ios_exit_after_launcher.py`, `patch_ios_fatal_error_markers.py`, `patch_ios_simulator.py`, `patch_ios_skip_reexec.py`, `patch_ios_unattended.py`, `patch_non_portal_vscript.py`, `patch_point_template_portal_apis.py`, `patch_vscript_guard.py`, `patch_waf_continue_on_error.py`, `patch_waf_missing_vscript.py`, `ci/phase3-ios/apply_phase3_patches.py`, `ci/phase3-ios/generate_spawn_helper_header.py`
 и `ci/tier1-ios/apply_ios_patches.py` (`ci/tier1-ios/patches/` отслеживаемых файлов не содержит).
 
+#### 5.2.7 `nillerusr/source-physics` — исходники IVP/Havana
+
+| Поле | Значение |
+|---|---|
+| Название | `nillerusr/source-physics`, submodule `ivp` |
+| URL | https://github.com/nillerusr/source-physics |
+| Автор | nillerusr сопровождает зеркало; исходное авторство компонентов и правообладатели отслеживаются отдельно, см. отметки IVP и Havok в исходниках |
+| Commit / release | `47533475e01cbff05fbc3bbe8b4edc485f292cea` |
+| Лицензия | **UNKNOWN**: в закреплённом дереве не найден отдельный `LICENSE`, `COPYING` или `NOTICE`; в исходниках есть уведомления об авторских правах |
+| Используемые компоненты | IVP, Havana и Havok статически внутри `libvphysics.dylib` в 3.0.5; подтверждение — `vphysics/wscript` и определения символов Mach-O |
+| Перенесённые файлы | 0 — исходники submodule не входят в этот репозиторий |
+| Изменения | Сборочный сценарий upstream правит платформенные include для Darwin в отдельной сборочной копии |
+| Зависимости | Интерфейсы VPhysics и системные библиотеки Apple |
+| Обязательные уведомления | Сохранить исходные уведомления; полный набор условий должен быть установлен до выпуска |
+| Условия распространения | Основание на публичное распространение бинарника с этим кодом не установлено |
+
 ### 5.3 Инструменты CI
 
 | Название | URL | Автор | Commit / release | Лицензия | Используемые компоненты | Перенесённые файлы | Изменения | Зависимости | Обязательные уведомления | Условия распространения |
@@ -364,35 +380,20 @@ SHA-256 текста политики (UTF-8, LF): `1f12fefa37068c20c72c8fddfe43
 
 ## 6. Условия распространения: фактическое состояние
 
-Срез Milestone 4: публичные workflow выгружают логи, отчёты и контрольные суммы. Архивы готовых сборок доступны только в частной конфигурации; для IPA также необходимо установить право на его распространение. Таблица ниже сохраняет состояние на 2026-12-19 и не описывает действующие правила CI.
+Публичный репозиторий содержит оригинальный код порта, адаптеры и патчи; внешние исходники поставляются отдельно. Apache-2.0 распространяется на оригинальные компоненты. Публичного IPA нет. Официальная [лицензия Source SDK 2013](https://github.com/ValveSoftware/source-sdk-2013/blob/master/LICENSE) определяет условия для этого SDK и модификаций, которые он разрешает. Она сама по себе не подтверждает право на распространение другого дерева Source или его производных.
 
-| Факт | Статус | Доказательство |
-|---|---|---|
-| Релизов нет: GitHub API `repos/GeORgick777/cssource-ios/releases` возвращает пустой список | **VERIFIED** | ответ API на 2026-12-19: `[]` |
-| Исходники движка и сторонних библиотек в репозитории не хранятся | **VERIFIED** | 99 отслеживаемых файлов на `af93129cba` — все оригинальные (раздел 5.1); движок и `thirdparty` клонируются при сборке |
-| CI собирает движок из закреплённого upstream и делает артефакты публичного репозитория доступными на время их хранения | **VERIFIED** | таблица ниже — шаги `upload-artifact` в `.github/workflows/*.yml` |
-| Артефакт публичного репозитория может скачать любой вошедший в GitHub пользователь | **LIKELY** | правило GitHub Actions для публичных репозиториев; в этом проекте не проверялось |
-| Правовое основание распространять код закреплённого upstream | **UNKNOWN** | политика, раздел 6: подтверждённого основания у проекта нет |
+Состав закрытого кандидата **3.0.5** проверен по его IPA, журналу сборки, закреплённым деревьям и таблицам символов Mach-O:
 
-Артефакты workflow'ов (из файлов workflow на 2026-12-19):
+| Компоненты | Где находятся и что требуется для выпуска |
+|---|---|
+| Source, клиент и сервер CS:S | `hl2_launcher`, `libengine`, `libclient`, `libserver` и другие библиотеки из pin записи 5.2.1. `libsteam_api.dylib` в этой сборке скомпилирован из `stub_steam/steam_api.cpp` того же дерева. Основание на публичное распространение этих компонентов **UNKNOWN**. |
+| IVP/Havana | `libvphysics.dylib` содержит определения IVP и код Havana/Havok; исходный submodule [`nillerusr/source-physics`](https://github.com/nillerusr/source-physics) закреплён на `47533475e01cbff05fbc3bbe8b4edc485f292cea`. Отдельного разрешения на распространение не установлено. Submodule `lib` на `86a66ee92d9fda0a09f54a435e850faa7ab5d0fa` содержит библиотеки Android/Windows; их включение в этот IPA не подтверждено. |
+| D3D9Metal и Rust | `libd3d9metal.a` статически входит в `libshaderapidx9.dylib`; в нём определены символы mtld3d и Zstandard. Системные Metal/MetalFX подключаются через Apple SDK. Для релиза нужны уведомления Zlib mtld3d, BSD-3-Clause Zstandard и остальных фактически включённых Rust-компонентов; список Cargo.lock шире состава бинарника. |
+| SDL2 и библиотеки форматов | Встроен SDL 2.0.17 со своими заголовками; в бинарниках также подтверждены IJG libjpeg 9a, libpng 1.6.38.git, zlib 1.2.11, curl 7.79.0-DEV, minimp3 и LZMA. В сопровождающем `NOTICE` сохранена обязательная формулировка IJG. Полный комплект текстов лицензий и уведомлений готовится для точного состава релизного пакета. |
+| OpenAL и ANGLE | В `libengine.dylib` есть ссылка на системный `OpenAL.framework`; отдельный OpenAL Soft в IPA не обнаружен. ANGLE/EGL не входят в этот профиль; для другого профиля применяется отдельная запись 5.2.3. |
+| Ресурсы и уведомления | В 3.0.5 нет игровых VPK/BSP и отдельного комплекта `LICENSE` / `NOTICE` / third-party notices; присутствует уведомление SDL в `SDL_copying.h`. Установка пользователем собственных данных — отдельное действие. |
 
-| Workflow | Когда запускается | Артефакты (пути; хранение) | Код из закреплённого upstream |
-|---|---|---|---|
-| `audit-validation.yml` | любой push (также `pull_request`) | — | нет |
-| `ios-arm64-build.yml` | push, меняющий `.github/workflows/ios-arm64-build.yml`, `ci/ios-arm64-proof/**`, `ci/tier1-ios/**` | `ios-tier1-arm64-${{ github.sha }}` (`build/ios-tier1`; 14 дней) | да — tier1 из исходников upstream |
-| `ios-milestone1b-renderer.yml` | push, меняющий `.github/workflows/ios-milestone1b-renderer.yml`, `ci/phase3-ios/**` | `ios-milestone1b-renderer-${{ github.sha }}` (`build/phase3`; 30 дней); `ios-milestone1b-simulator-${{ github.sha }}` (`build/phase3/sim`; 30 дней) | да — `ipa/game-*.ipa`: приложение с движком из закреплённого upstream |
-| `ios-phase2-link.yml` | push, меняющий `.github/workflows/ios-phase2-link.yml`, `ci/tier1-ios/**`, `ci/tier0-ios/**`, `ci/vstdlib-ios/**`, `ci/phase2-ios/**` | `ios-phase2-arm64-${{ github.sha }}` (`build/ios-tier1`, `build/ios-tier0`, `build/ios-vstdlib`, `build/ios-link-probe`, `build/phase2`; 14 дней) | да — tier1, tier0, vstdlib из исходников upstream |
-| `ios-phase3-bootstrap.yml` | push, меняющий `.github/workflows/ios-phase3-bootstrap.yml`, `ci/phase3-ios/**`, `ios/**`, `ios/CSSourceIOS.xcodeproj/**`, `ci/phase3-ios/audit_renderer_backend.py` | `ios-phase3-bootstrap-${{ github.sha }}` (`build/ios-tier1`, `build/ios-tier0`, `build/ios-vstdlib`, `build/ios-phase3`, `build/phase3`, `build/xcode-derived/Build/Products/Release-iphoneos/CSSourceIOS.app`, `build/xcode-derived-simulator/Build/Products/Release-iphonesimulator/CSSourceIOS.app`; 14 дней) | да — библиотеки tier1, tier0, vstdlib из исходников upstream; `CSSourceIOS.app` — оригинальный хост |
-| `ios-phase3-unit-tests.yml` | push, меняющий `.github/workflows/ios-phase3-unit-tests.yml`, `.github/workflows/audit-validation.yml`, `.github/workflows/ios-milestone1b-renderer.yml`, `.github/workflows/ios-phase3-bootstrap.yml`, `ci/phase3-ios/**`, `ci/tier1-ios/apply_ios_patches.py`, `ios/CSSourceIOS/**`, `docs/**`, `README.md`, `README.en.md`, `LICENSE`, `NOTICE` | — | нет |
-
-Профиль D3D9METAL (Milestone 2.1) в CI не собирается. Оба job workflow renderer'а вызывают
-скрипты патчей по именам, без glob'а (device job — `.github/workflows/ios-milestone1b-renderer.yml:93-121`,
-job Simulator — `.github/workflows/ios-milestone1b-renderer.yml:311-336`); `ci/phase3-ios/patch_d3d9metal_profile.py`
-в этом списке нет, шага сборки `libd3d9metal.a` нет ни в одном workflow, поэтому артефакты CI —
-это ToGL-сборка (запись 5.2.3), без библиотеки mtld3d — **VERIFIED** (чтение файлов
-`.github/workflows/*.yml` на 2026-12-19).
-
-Права на распространение закреплённого дерева Source и состав будущего публичного IPA требуют отдельной проверки. Публичного установочного пакета нет.
+Публичный выпуск текущего IPA **заблокирован** до подтверждения прав на Source/CS:S и IVP/Havana, сверки заключительного состава и включения полного комплекта уведомлений. Благодарности в README не меняют лицензионных условий. Публичные тесты и диагностика отделены от выдачи тестового пакета.
 
 ## 7. Сопровождение
 
