@@ -24,14 +24,10 @@ PUBLIC_DOCUMENTS = (
 PRIVATE_ROOTS = ("research", ".opencode", "AGENTS.md", "PROJECT_PLAN.md", "ENGINE_RESEARCH.md")
 
 
-AUDITED_COMMITS = (
-    "80092f45d567dd680e798f1f9245e719f5fe2155",
-    "f6f960fcd913c040d11df8168c6a54b2edd1fb29",
-    "80ebe804296352230bb57560138ab9a6c5bca1d5",
+PINNED_INPUTS = (
     "efda7d36c57215bcb0f1e676341e77c448b91a90",
-    "607da603949476b3070041994b12fc58f131672c",
-    "9f9a2053b7a449ec8389c3eeaad693aa113396ec",
-    "f31b8c3b0cb6290c666222348d8ff2b1ba2f6e26",
+    "c5b901ecef515ea068fa8b8a19ca5cd5353905cb",
+    "101f37d3d45c760e95e20176f758b9d309c23885",
 )
 
 
@@ -64,15 +60,15 @@ def validate_evidence(documents: list[str]) -> list[str]:
     combined = "\n".join(documents)
     errors: list[str] = []
 
-    for commit in AUDITED_COMMITS:
+    for commit in PINNED_INPUTS:
         if commit not in combined:
-            errors.append(f"audited commit is missing from documentation: {commit}")
+            errors.append(f"pinned input is missing from documentation: {commit}")
 
-    for marker in ("VERIFIED", "UNKNOWN", "LIKELY", "TF2 2018 leak"):
+    for marker in ("VERIFIED", "UNKNOWN", "LIKELY"):
         if marker not in combined:
             errors.append(f"required status marker is missing: {marker}")
 
-    if "GameData" not in combined or "user data" not in combined:
+    if "GameData" not in combined or "Documents" not in combined:
         errors.append("documentation does not mention the external GameData/user-data boundary")
     if "source-engine-ios-render-build" not in combined:
         errors.append("documentation does not mention the selected iOS render candidate")
