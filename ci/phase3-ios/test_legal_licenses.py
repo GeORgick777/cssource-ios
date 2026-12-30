@@ -59,8 +59,6 @@ END = "<!-- policy:open-source-usage:end -->"
 # final newline, of the file LICENSE, and of LICENSE and waf in the pinned commit.
 POLICY_SHA256 = "1f12fefa37068c20c72c8fddfe43620d3034c11133891874f83ca01a1936f689"
 POLICY_LINES = 152
-HISTORY_SHA256 = "6b021db845496b263a77ba5b3a9927901bedce578db60240231eed796d2ae91d"
-HISTORY_BLOB = "51b3df6bfb7669271025ccad5214cce341fa953f"
 LICENSE_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 LICENSE_LENGTH = 11358
 UPSTREAM_LICENSE_SHA256 = "224f468d7358f94a09d42f6d783e146b498468322c2ac2ff3b9180eb3ba3ce6f"
@@ -172,15 +170,6 @@ def heading(text: str, level: int, number: str) -> str:
     return found[0]
 
 
-def history(text: str) -> str:
-    """The fenced text of the historical record: section 7, between its four-backtick fences."""
-    body = section(text, 2, "7.")
-    if body.count("\n````markdown\n") != 1 or body.count("\n````\n") != 1:
-        raise AssertionError("the historical record is not one block of four-backtick fences")
-    start = body.index("\n````markdown\n") + len("\n````markdown\n")
-    return body[start : body.index("\n````\n", start)]
-
-
 def policy_of(text: str) -> str:
     """The policy between its two markers, with the newline it ends with."""
     if text.count(BEGIN) != 1 or text.count(END) != 1:
@@ -226,7 +215,7 @@ def suite_size() -> int:
 
 
 class PolicyAndLicenseTest(unittest.TestCase):
-    """The policy, its checksum, the historical record, the license, the notices, the README files."""
+    """The policy, its checksum, the license, the notices, the README files."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -246,17 +235,9 @@ class PolicyAndLicenseTest(unittest.TestCase):
         self.assertIn(POLICY_SHA256, self.registry)
         self.assertIn("ci/phase3-ios/test_legal_licenses.py", self.registry)
 
-    def test_the_historical_record_is_unchanged_and_dated(self) -> None:
-        record = history(self.registry)
-        self.assertEqual(sha256(record.encode("utf-8")), HISTORY_SHA256)
-        self.assertIn("2026-12-12", heading(self.registry, 2, "7."))
-        opening = section(self.registry, 2, "7.").split("\n````markdown\n")[0]
-        self.assertIn(HISTORY_SHA256, opening)
-        self.assertIn(HISTORY_BLOB, opening)
-        self.assertIn("2026-12-19", opening)
-        self.assertTrue(record.startswith("# Legal and license audit\n"))
-        self.assertIn("Audit date: **2026-12-12**", record)
-        self.assertIn("TF2 2018 leak", record)
+    def test_public_registry_does_not_embed_internal_audit_reports(self) -> None:
+        self.assertNotIn("# Legal and license audit", self.registry)
+        self.assertNotIn("docs/research/", self.registry)
 
     def test_the_license_is_the_text_of_the_apache_license(self) -> None:
         raw = LICENSE.read_bytes()
@@ -321,8 +302,7 @@ class RegistryShapeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         text = read(REGISTRY)
-        # The registry without its historical record: the record keeps the wording of its date.
-        cls.live = text.replace(section(text, 2, "7."), "")
+        cls.live = text
         cls.cards = [row for number in ("5.1", "5.2") for table in tables(section(text, 3, number), CARD_HEADER) for row in table]
         # "#### 5.1 ..." and "#### 5.2.1 ...": one heading for every card.
         cls.card_headings = sum(len(re.findall(r"(?m)^#### 5\.[12](?:\.\d+)? ", section(text, 3, number))) for number in ("5.1", "5.2"))
@@ -338,9 +318,8 @@ class RegistryShapeTest(unittest.TestCase):
                 self.assertTrue(value.strip(), f"the field {field!r} of card {start // len(FIELDS) + 1} is empty")
 
     def test_every_wide_table_of_the_registry_has_the_eleven_fields(self) -> None:
-        wide = [table for number in ("5.3", "5.4") for table in tables(section(self.live, 3, number), FIELDS)]
-        self.assertEqual(len(wide), 2)
-        self.assertGreaterEqual(len(wide[1]), 10)
+        wide = tables(section(self.live, 3, "5.3"), FIELDS)
+        self.assertEqual(len(wide), 1)
         for table in wide:
             self.assertTrue(table)
             for row in table:
@@ -385,7 +364,7 @@ class RegistryTreeTest(unittest.TestCase):
         if head != audit_renderer_backend.PINNED_THIRDPARTY:
             raise RuntimeError(f"the thirdparty submodule is at {head}, expected {audit_renderer_backend.PINNED_THIRDPARTY}")
         text = read(REGISTRY)
-        cls.live = text.replace(section(text, 2, "7."), "")
+        cls.live = text
         cls.citations = CITATION.findall(cls.live)
         paths = sorted({path for path, _, _ in cls.citations})
         cls.submodule = blobs(THIRDPARTY, paths)
