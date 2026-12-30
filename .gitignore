@@ -8,6 +8,10 @@ DerivedData/
 .vscode/
 .idea/
 
+# Python bytecode
+__pycache__/
+*.pyc
+
 # Temporary
 *.log
 *.tmp
@@ -26,9 +30,27 @@ maps/
 sound/
 
 # Temporary upstream audit clones (source is not part of this product)
-research/upstream/
+/research/
 
 # Build artifacts
 *.ipa
 *.app
 *.dSYM/
+
+# Local sessions, device reports and encrypted test deliveries
+.opencode/
+*.ips
+*.dmp
+*.cms
+*.pem
+*.key
+*.vpk
+*.bsp
+
+# Local documentation and session tools
+/AGENTS.md
+/PROJECT_PLAN.md
+/ENGINE_RESEARCH.md
+/docs/*
+/Scripts/resume_project.py
+/ci/phase3-ios/test_resume_project.py

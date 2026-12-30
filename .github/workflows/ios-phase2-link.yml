@@ -9,7 +9,6 @@ on:
       - "ci/tier0-ios/**"
       - "ci/vstdlib-ios/**"
       - "ci/phase2-ios/**"
-      - "docs/PHASE_2_RESULTS.md"
 
 permissions:
   contents: read
