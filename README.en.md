@@ -44,7 +44,7 @@ To update, back up the app’s data, then install over the existing app. Keep th
 
 The project's original code and documentation are licensed under Apache License 2.0 ([`LICENSE`](LICENSE)). Third-party authorship and terms are recorded in [`docs/LEGAL_AND_LICENSES.md`](docs/LEGAL_AND_LICENSES.md) and `NOTICE`.
 
-Acknowledgements: Valve for Counter-Strike: Source and Source technology; [SDL](https://github.com/libsdl-org/SDL) for the platform layer; [mtld3d](https://github.com/athei/mtld3d) and [its native-host fork](https://github.com/kanapitsas/mtld3d) for D3D9 on Metal. The project's Apache license does not cover Valve's engine code. A basis for public distribution of the current IPA has not been established.
+Acknowledgements: Valve for Counter-Strike: Source and Source technology; [SDL](https://github.com/libsdl-org/SDL) for the platform layer; [mtld3d](https://github.com/athei/mtld3d) and [its native-host fork](https://github.com/kanapitsas/mtld3d) for D3D9 on Metal.
 
 ## Road map
 

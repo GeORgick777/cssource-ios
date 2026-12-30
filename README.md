@@ -44,7 +44,7 @@
 
 Оригинальный код и документация проекта — Apache License 2.0 ([`LICENSE`](LICENSE)). Сведения об авторах и условиях сторонних компонентов — в [реестре `docs/LEGAL_AND_LICENSES.md`](docs/LEGAL_AND_LICENSES.md) и `NOTICE`.
 
-Благодарности: Valve — за Counter-Strike: Source и технологию Source; [SDL](https://github.com/libsdl-org/SDL) — за платформенный слой; [mtld3d](https://github.com/athei/mtld3d) и [его native-host форк](https://github.com/kanapitsas/mtld3d) — за D3D9 на Metal. Apache-2.0 проекта не распространяется на код движка Valve. Основание для публичной раздачи текущего IPA не установлено.
+Благодарности: Valve — за Counter-Strike: Source и технологию Source; [SDL](https://github.com/libsdl-org/SDL) — за платформенный слой; [mtld3d](https://github.com/athei/mtld3d) и [его native-host форк](https://github.com/kanapitsas/mtld3d) — за D3D9 на Metal.
 
 ## Дорожная карта
 
