@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the checked-in Phase 0 audit record.
+"""Validate the public documentation in a source archive.
 
 This script validates project metadata only. It does not download upstream
 repositories, inspect game assets, or claim that an iOS build exists.
@@ -13,32 +13,21 @@ import sys
 from pathlib import Path
 
 
-REQUIRED_FILES = (
-    "ENGINE_RESEARCH.md",
-    "docs/REPOSITORY_COMPARISON.md",
-    "docs/LEGAL_AND_LICENSES.md",
-    "docs/TOOLCHAIN.md",
+PUBLIC_DOCUMENTS = (
+    "README.md",
+    "README.en.md",
+    "docs/README.md",
+    "docs/PLAYER_GUIDE.md",
     "docs/ARCHITECTURE.md",
-    "docs/PHASE_0_RESULTS.md",
-    "docs/ADR/0001-phase0-source-boundary.md",
-    "docs/ADR/0002-source1-ios-technical-route.md",
-    "docs/ADR/0003-final-engine-selection.md",
-    "docs/ADR/0004-ios-engine-build.md",
-    "docs/PHASE_1_RESULTS.md",
-    "docs/PHASE_1_2_RESULTS.md",
-    "docs/IOS_BUILD.md",
-    "docs/DEPENDENCY_STATUS.md",
-    "docs/PHASE_2_RESULTS.md",
+    "docs/LEGAL_AND_LICENSES.md",
 )
+PRIVATE_ROOTS = ("research", ".opencode", "AGENTS.md", "PROJECT_PLAN.md", "ENGINE_RESEARCH.md")
 
-AUDITED_COMMITS = (
-    "80092f45d567dd680e798f1f9245e719f5fe2155",
-    "f6f960fcd913c040d11df8168c6a54b2edd1fb29",
-    "80ebe804296352230bb57560138ab9a6c5bca1d5",
+
+PINNED_INPUTS = (
     "efda7d36c57215bcb0f1e676341e77c448b91a90",
-    "607da603949476b3070041994b12fc58f131672c",
-    "9f9a2053b7a449ec8389c3eeaad693aa113396ec",
-    "f31b8c3b0cb6290c666222348d8ff2b1ba2f6e26",
+    "c5b901ecef515ea068fa8b8a19ca5cd5353905cb",
+    "101f37d3d45c760e95e20176f758b9d309c23885",
 )
 
 
@@ -46,7 +35,7 @@ def load_documents(root: Path) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     documents: list[str] = []
 
-    for relative_path in REQUIRED_FILES:
+    for relative_path in PUBLIC_DOCUMENTS:
         path = root / relative_path
         if not path.is_file():
             errors.append(f"missing required file: {relative_path}")
@@ -71,17 +60,15 @@ def validate_evidence(documents: list[str]) -> list[str]:
     combined = "\n".join(documents)
     errors: list[str] = []
 
-    for commit in AUDITED_COMMITS:
+    for commit in PINNED_INPUTS:
         if commit not in combined:
-            errors.append(f"audited commit is missing from documentation: {commit}")
+            errors.append(f"pinned input is missing from documentation: {commit}")
 
-    for marker in ("VERIFIED", "UNKNOWN", "BLOCKED", "LIKELY", "TF2 2018 leak"):
+    for marker in ("VERIFIED", "UNKNOWN", "LIKELY"):
         if marker not in combined:
             errors.append(f"required status marker is missing: {marker}")
 
-    if "No iOS or engine build was therefore claimed" not in combined:
-        errors.append("documentation does not explicitly reject an unverified iOS build claim")
-    if "GameData" not in combined or "user data" not in combined:
+    if "GameData" not in combined or "Documents" not in combined:
         errors.append("documentation does not mention the external GameData/user-data boundary")
     if "source-engine-ios-render-build" not in combined:
         errors.append("documentation does not mention the selected iOS render candidate")
@@ -89,6 +76,18 @@ def validate_evidence(documents: list[str]) -> list[str]:
         errors.append("documentation does not mention the nillerusr candidate")
 
     return errors
+
+
+def validate_public_paths(root: Path) -> list[str]:
+    """Check the archive before any local input or dependency is added."""
+    candidates = set(root.glob("*.md")) | set((root / "docs").rglob("*"))
+    candidates.update(root / name for name in PRIVATE_ROOTS)
+    return [
+        f"unexpected file in public documentation: {relative}"
+        for path in sorted(candidates)
+        if (path.is_file() or path.is_symlink() or (path.parent == root and path.name in PRIVATE_ROOTS and path.exists()))
+        if (relative := path.relative_to(root).as_posix()) not in PUBLIC_DOCUMENTS
+    ]
 
 
 def main() -> int:
@@ -101,7 +100,9 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    documents, errors = load_documents(args.root.resolve())
+    root = args.root.resolve()
+    documents, errors = load_documents(root)
+    errors.extend(validate_public_paths(root))
     errors.extend(validate_evidence(documents))
 
     if errors:
@@ -109,7 +110,7 @@ def main() -> int:
             print(f"ERROR: {error}", file=sys.stderr)
         return 1
 
-    print(f"Phase 0 audit validation passed ({len(REQUIRED_FILES)} files checked).")
+    print(f"Public documentation validated ({len(PUBLIC_DOCUMENTS)} files).")
     print("This validates documentation metadata only; it is not an iOS build test.")
     return 0
 
