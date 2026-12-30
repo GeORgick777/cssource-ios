@@ -26,7 +26,8 @@ REQUIRED_FILES = (
     "docs/ADR/0004-ios-engine-build.md",
     "docs/PHASE_1_RESULTS.md",
     "docs/PHASE_1_2_RESULTS.md",
-    "docs/IOS_BUILD.md",
+    "docs/ARCHITECTURE_HISTORY.md",
+    "docs/PLAYER_GUIDE.md",
     "docs/DEPENDENCY_STATUS.md",
     "docs/PHASE_2_RESULTS.md",
 )
